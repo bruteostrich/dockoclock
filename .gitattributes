@@ -1,0 +1,8 @@
+* text=auto
+*.lua text eol=crlf
+*.toc text eol=crlf
+*.xml text eol=crlf
+*.ogg binary
+*.tga binary
+*.blp binary
+*.zip binary

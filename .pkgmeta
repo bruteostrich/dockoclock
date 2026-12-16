@@ -1,0 +1,28 @@
+# BigWigs packager configuration (https://github.com/BigWigsMods/packager).
+# The addon lives in the DockOClock folder. Move it to the package root and
+# leave out everything that only serves development.
+package-as: DockOClock
+
+enable-nolib-creation: no
+
+move-folders:
+  DockOClock/DockOClock: DockOClock
+
+ignore:
+  - .github
+  - .gitattributes
+  - .gitignore
+  - .pkgmeta
+  - backups
+  - reference
+  - scripts
+  - tests
+  - node_modules
+  - package.json
+  - package-lock.json
+  - DockOClock-Codex-Handoff.md
+  - VALIDATION.md
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

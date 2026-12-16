@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: Dock O’Clock
+## Notes: Learn and share boat, zeppelin and Skycutter departures on split-flap boards at the pier and on the minimap.
+## Author: bruteostrich
+## Version: 0.4.3
+## OptionalDeps: VoyagerForever
+## SavedVariables: DockOClockSightings
+## SavedVariablesPerCharacter: DockOClockDB
+
+Paths.lua
+Routes.lua
+Timing.lua
+Ledger.lua
+Observer.lua
+Sync.lua
+Standalone.lua
+Voyager.lua
+Departures.lua
+Audio.lua
+Options.lua
+Display.lua
+Plates.lua
+Station.lua
+Minimap.lua
+Main.lua

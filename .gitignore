@@ -1,0 +1,22 @@
+# Development dependencies
+node_modules/
+
+# Local builds and packager output
+/DockOClock.zip
+/*.zip
+/.release/
+
+# Local backups and installs
+/backups/
+
+# Third-party addons kept for reference only. They have their own licenses
+# and are never part of Dock O'Clock.
+/reference/
+
+# Editor and OS clutter
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
