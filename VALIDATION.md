@@ -12,6 +12,7 @@
 
 - Confirmed 6086 for Auberdine Sentinels and 276316 for Raul Sweete through the installed QuestieDB. Checked Raul’s route against the local Spoken_Quests dialogue and Voyager’s three-stop circuit. Simulated Southshore from the town approach, an active countdown and the side-a diagnostic.
 - Tested three chosen sentinels with the same NPC ID alongside Thamarian’s three boards. Checked duplicate assignments, an invalid target, changed spawn IDs, recycled nameplates, saved choices and clearing the assignments. Bindings use a separate display key with the same live timing state.
+- Simulated signs over unmapped NPCs away from any dock: stop lookup by name, number and nearest dock; ambiguous names; one-NPC signs versus every NPC with an ID; stacked signs; removal by number, by target and all; reload persistence; migration of saved sentinel picks; and the settings list (paging, stepping a stop, Remove, Clear all). A mutation that drops off-dock rows fails the suite.
 - Checked the minimap watch, round and square minimaps, dragging, click actions and the slash command without the minimap. Checked the station in an empty state and with all 23 departures, a cycle boundary, estimates, row reordering and closing during playback. Inspected the original 21-row composite using the flap atlas. Verified the optional five-second interval on the station and dock audio, settings persistence and mute behavior.
 - Checked Thamarian (12656) against QuestieDB and Spoken_Quests dialogue at Auberdine (32.67, 42.11). Tested three stacked boards, one opening sound, separate clocks, a clipped top board, camera turns, reused plates and all three destinations in diagnostics. Verified the service directions against Voyager 1.0.3.
 - Simulated returning to both ends of the Stormwind route after up to 30 days. Checked that failed, invalid, untimed and zero-second Voyager responses fall back to a saved cycle. A newer measurement can still arrive through the separate route query.
@@ -51,6 +52,8 @@ Left-click the minimap watch. Check the known departures, move the panel and clo
 Compare Arcanist Laurain and the High Order Dockmaster with the actual Skycutter. Check the standalone English arrival announcement and a separate ride. Enable **Show untimed routes** and check that the two stops move into the countdown list. Compare both size sliders and check scaling in ElvUI.
 
 Target a different Auberdine Sentinel for each of `/doclock bind north`, `/doclock bind west` and `/doclock bind south`. Verify that the neighboring guards stay blank and that Thamarian’s stack stays intact. Test a reload, camera turn and `/doclock unbind west`. At Southshore, check Raul’s Auberdine countdown against the actual vessel.
+
+In a city, target an innkeeper and type `/doclock sign ratchet`. Check that the board appears with the saved countdown, then add `/doclock sign orgrimmar to undercity only` to one guard and confirm the guard next to it stays blank. Open `/doclock settings`, step a sign with `<` and `>`, remove one, and reload.
 
 At Thamarian in Auberdine, check the top, middle and bottom boards against the north, west and south ships. Leave enough space above the nameplate for all three boards. Compare the Stormwind countdown after a crossing with the actual return departure.
 

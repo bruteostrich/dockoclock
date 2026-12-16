@@ -16,6 +16,7 @@ Sync.lua
 Standalone.lua
 Voyager.lua
 Departures.lua
+Signs.lua
 Audio.lua
 Options.lua
 Display.lua

@@ -2,14 +2,23 @@ local _, ns = ...
 local events = CreateFrame("Frame")
 local settings, timer
 local voyager, inWorld = false, false
-local active = {}
+local active, remote = {}, {}
 
 local function message(text)
     print("|cffffd36aDock O’Clock|r  " .. text)
 end
 
+-- Signs away from a dock read saved timing. Dock rows win for a shared stop.
+local function view()
+    if not next(remote) then return active end
+    local all = {}
+    for key, row in pairs(remote) do all[key] = row end
+    for key, row in pairs(active) do all[key] = row end
+    return all
+end
+
 local function render()
-    ns.Plates.Render(active, settings.offset, settings.billboardScale)
+    ns.Plates.Render(view(), settings.offset, settings.billboardScale)
 end
 
 local function resize()
@@ -26,8 +35,10 @@ local function poll()
     timer = nil
     if not inWorld then return end
     local read = voyager and ns.Voyager.Read or ns.Standalone.Read
-    active = read(active, GetTime())
-    if next(active) then ns.Plates.Reconcile() end
+    local now = GetTime()
+    active = read(active, now)
+    remote = ns.Signs.Remote(active, remote, now, GetServerTime())
+    if next(active) or next(remote) then ns.Plates.Reconcile() end
     render()
     ns.Station.Refresh()
     -- A rounded zero is cleared immediately and rechecked at the next
@@ -83,7 +94,7 @@ local function login()
         settings.offset = 18
     end
     settings.fallback = nil -- Retire the old per-character departures panel.
-    ns.Plates.Init(settings)
+    ns.Signs.Init(settings)
     ns.Station.Init(settings)
     ns.Options.Init(settings, resize)
     resize()
@@ -117,13 +128,13 @@ events:SetScript("OnEvent", function(_, event, unit, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         cancelPoll()
         ns.Observer.Reset()
-        active, inWorld = {}, true
+        active, remote, inWorld = {}, {}, true
         ns.Station.Resume()
         poll()
     elseif event == "PLAYER_LEAVING_WORLD" then
         cancelPoll()
         ns.Observer.Reset()
-        active, inWorld = {}, false
+        active, remote, inWorld = {}, {}, false
         ns.Station.Suspend()
         ns.Plates.Reset()
         render()
@@ -160,13 +171,18 @@ end
 local function debugTarget()
     local id = ns.Plates.CreatureID("target")
     local service, side = ns.Routes.Attendant(id)
-    local pier = ns.Plates.Sentinel("target", id)
-    local key = ns.Routes.Auberdine[pier] or ns.Routes.ByCreature[id]
-    if pier then
+    local boards = ns.Plates.BoardKeys("target", id)
+    local key = ns.Routes.ByCreature[id]
+    local sign = boards and not key and boards[1]
+    if sign then
+        key = ns.Signs.StopOf(sign)
         service, side = key:match("^(.+):([ab])$")
-        message("Auberdine " .. pier .. " pier · " .. ns.Standalone.Stop(key).destination)
     end
-    local stop = active[key]
+    for _, i in ipairs(ns.Signs.ForUnit(id, ns.Plates.CreatureGUID("target"))) do
+        message("Sign " .. i .. " · " .. ns.Signs.Describe(ns.Signs.List()[i]))
+    end
+    local all = view()
+    local stop = all[key]
     local age = stop and stop.state.age
     local source = voyager and ("Voyager " .. ns.Voyager.Status()) or "standalone"
     if stop and stop.record then
@@ -174,23 +190,110 @@ local function debugTarget()
     end
     local sound = ""
     if stop then
-        local band, yards = ns.Audio.Level(pier or key, "target")
+        local band, yards = ns.Audio.Level(sign or key, "target")
         sound = " · audio " .. (band or "default")
         if yards then sound = sound .. string.format(" (~%.0f yd)", yards) end
     end
     message(string.format("NPC %s · map %s · service %s · side %s · age %s · %s · %s · %s%s",
         id or "unavailable", mapID(), service or "unmapped", side or "-",
         age and (age .. "s") or "unknown", source, sharingStatus(), ns.Plates.Describe(id, active), sound))
-    local boards = ns.Routes.BoardKeys(id)
     if boards and #boards > 1 then
         for i = #boards, 1, -1 do
-            local row = active[boards[i]]
+            local row = all[ns.Signs.StopOf(boards[i]) or boards[i]]
             if row then
                 local ageText = row.state.age and (" · age " .. row.state.age .. "s") or ""
                 message(row.destination .. " · " .. row.state.text .. ageText)
             end
         end
     end
+end
+
+local function signsChanged()
+    ns.Plates.Forget()
+    if inWorld then
+        remote = ns.Signs.Remote(active, remote, GetTime(), GetServerTime())
+        ns.Plates.Reconcile()
+        render()
+    end
+    ns.Options.Refresh()
+end
+ns.SignsChanged = signsChanged
+
+local function listSigns()
+    local list = ns.Signs.List()
+    if #list == 0 then
+        message("No signs yet. Target any NPC and type /doclock sign <stop>.")
+        return
+    end
+    for i, sign in ipairs(list) do
+        message(i .. ". " .. ns.Signs.Describe(sign) .. (sign.zone and (" · " .. sign.zone) or ""))
+    end
+    message("/doclock unsign 2 removes sign 2. /doclock signs clear removes all. Also in /doclock settings.")
+end
+
+-- "/doclock sign ratchet only" limits the sign to the targeted spawn.
+-- The old "/doclock bind west" picks an Auberdine pier for one guard.
+local function placeSign(cmd, arg)
+    local only = false
+    local query = arg
+    if cmd == "bind" then
+        local key = ns.Routes.Auberdine[arg]
+        if not key then return "Use /doclock bind north, west or south, or /doclock sign <stop> for any stop." end
+        local target = ns.Signs.Target("target")
+        if not target.id then return "Target an NPC first." end
+        if not target.guid then return "This NPC's individual ID is unavailable. Try again outside combat." end
+        -- A pier keeps one chosen guard. Binding another guard moves it.
+        local list = ns.Signs.List()
+        for i = #list, 1, -1 do
+            local sign = list[i]
+            if sign.stop == key and sign.guid and sign.guid ~= target.guid and sign.npc == target.id then
+                ns.Signs.Remove(i)
+            end
+        end
+        return ns.Signs.Place(key, true, target)
+    end
+    local rest = query:match("^(.-)%s+only$")
+    if rest or query == "only" then query, only = rest or "", true end
+    local target = ns.Signs.Target("target")
+    if not target.id then return "Target an NPC first, then type /doclock sign <stop>." end
+    local key, problem = ns.Signs.FindStop(query, active)
+    if not key then return problem end
+    return ns.Signs.Place(key, only, target)
+end
+
+-- With a number, remove that sign. Otherwise remove the target's signs.
+local function removeSign(arg)
+    local list = ns.Signs.List()
+    local n = tonumber(arg)
+    if n then
+        local sign = ns.Signs.Remove(n)
+        if not sign then return "There is no sign " .. arg .. ". See /doclock signs." end
+        return "Removed: " .. ns.Signs.Describe(sign) .. "."
+    end
+    local key = ns.Routes.Auberdine[arg]
+    if key then
+        -- "/doclock unbind west" clears that pier's chosen guards anywhere.
+        local removed = 0
+        for i = #list, 1, -1 do
+            if list[i].stop == key and list[i].guid then
+                ns.Signs.Remove(i)
+                removed = removed + 1
+            end
+        end
+        if removed == 0 then return "No guard is chosen for the " .. arg .. " pier." end
+        return "Removed the " .. arg .. " pier sign."
+    end
+    local target = ns.Signs.Target("target")
+    local found = target.id and ns.Signs.ForUnit(target.id, target.guid) or {}
+    local removed = 0
+    for i = #found, 1, -1 do
+        if not key or list[found[i]].stop == key then
+            ns.Signs.Remove(found[i])
+            removed = removed + 1
+        end
+    end
+    if removed == 0 then return "The target has no sign to remove. See /doclock signs for the full list." end
+    return "Removed " .. removed .. (removed == 1 and " sign" or " signs") .. " from the target."
 end
 
 SLASH_DOCKOCLOCK1 = "/doclock"
@@ -210,10 +313,24 @@ SlashCmdList.DOCKOCLOCK = function(input)
         end
     elseif cmd == "board" then
         ns.Station.Toggle()
-    elseif cmd == "bind" or cmd == "unbind" then
-        message(ns.Plates.Bind(arg, cmd == "unbind"))
-        ns.Plates.Reconcile()
-        render()
+    elseif cmd == "sign" or cmd == "bind" then
+        message(placeSign(cmd, arg))
+        signsChanged()
+    elseif cmd == "unsign" or cmd == "unbind" then
+        message(removeSign(arg))
+        signsChanged()
+    elseif cmd == "signs" then
+        if arg == "clear" then
+            ns.Signs.Clear()
+            signsChanged()
+            message("All signs removed.")
+        else
+            listSigns()
+        end
+    elseif cmd == "stops" then
+        local parts = {}
+        for i, stop in ipairs(ns.Signs.Stops()) do parts[#parts + 1] = i .. ". " .. stop.text end
+        message("Stops for /doclock sign: " .. table.concat(parts, " · "))
     elseif cmd == "settings" then
         if not ns.Options.Open() then
             message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, station or billboard 50–150.")
@@ -247,6 +364,6 @@ SlashCmdList.DOCKOCLOCK = function(input)
     elseif cmd == "fallback" then
         message("Automatic displays stay on billboards. Use /doclock board to open departures.")
     else
-        message("/doclock board, bind/unbind north/west/south, settings, station/billboard 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
+        message("/doclock board, sign [stop] [only], unsign [number], signs [clear], stops, settings, station/billboard 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
     end
 end

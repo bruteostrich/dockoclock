@@ -882,16 +882,18 @@ do
     local three, fourth = "nameplate3", "nameplate4"
     local first, second, third = attach(one, 6086), attach(two, 6086), attach(three, 6086)
     guids[two], guids[three] = guids[one] .. "2", guids[one] .. "3"
+    -- An earlier sentinel pick becomes a sign for that one guard.
+    DockOClockDB.sentinels = { west = guids[two] }
     command = login(api)
-    checkBillboards(0)
-    guids.target = guids[two]
-    command("bind west")
+    assert(DockOClockDB.sentinels == nil and #DockOClockDB.signs == 1 and DockOClockDB.signs[1].guid == guids[two])
     check(west, "Arrives in 2:31", second)
     checkBillboards(1)
+    guids.target = guids[two]
+    command("bind west")
+    assert(messages[#messages]:find("already shows", 1, true))
     command("debug")
     assert(messages[#messages]:find("attached to nameplate2", 1, true))
-    command("bind north")
-    assert(messages[#messages]:find("already serves", 1, true))
+    assert(messages[#messages - 1]:find("Sign 1", 1, true))
     guids.target = guids[one]
     command("bind north")
     guids.target = guids[three]
@@ -928,7 +930,7 @@ do
     command("unbind west")
     checkBillboards(3)
     check(west, "Arrives in 2:31", overview)
-    assert(not next(DockOClockDB.sentinels))
+    assert(#DockOClockDB.signs == 0)
 end
 
 -- Raul's Southshore sign shares the Auberdine circuit observation.
@@ -941,6 +943,74 @@ assert(label("Auberdine").parent == raul and label("Auberdine").countdown ~= "Wa
 guids.target = guids[one]
 command("debug")
 assert(messages[#messages]:find("boat-southshore-auberdine · side a", 1, true))
+
+-- A sign can go over any NPC, anywhere, for any stop. Away from the dock
+-- it uses the saved route timing, like the station board.
+do
+    plates, guids = {}, {}
+    DockOClockDB.signs = nil
+    local innkeeper = attach(one, 6740)
+    local guard = attach(two, 68)
+    local twin = attach("nameplate3", 68)
+    guids.nameplate3 = guids[two] .. "b"
+    x, y, map = -8800, 640, 0
+    command = login(nil)
+    checkBillboards(0)
+    guids.target = nil
+    command("sign ratchet")
+    assert(messages[#messages]:find("Target an NPC", 1, true))
+    guids.target = guids[one]
+    command("sign")
+    assert(messages[#messages]:find("not at a dock", 1, true))
+    command("sign nowhere")
+    assert(messages[#messages]:find("No stop matches", 1, true))
+    command("sign auberdine")
+    assert(messages[#messages]:find("Several stops", 1, true))
+    command("sign ratchet")
+    assert(messages[#messages]:find("Sign added", 1, true))
+    command("sign ratchet")
+    assert(messages[#messages]:find("already shows", 1, true))
+    tick(1)
+    checkBillboards(1)
+    assert(label("Ratchet").parent == innkeeper)
+    -- "only" limits the sign to the targeted guard, not its twin.
+    guids.target = guids[two]
+    command("sign undercity")
+    assert(messages[#messages]:find("Several stops", 1, true))
+    command("sign orgrimmar to undercity only")
+    tick(1)
+    checkBillboards(2)
+    assert(label("Undercity").parent == guard)
+    -- A second sign on the same NPC stacks above the first.
+    guids.target = guids[one]
+    command("sign 1")
+    tick(1)
+    checkBillboards(3)
+    command("signs")
+    assert(messages[#messages - 1]:find("3. ", 1, true))
+    command("unsign 9")
+    assert(messages[#messages]:find("no sign 9", 1, true))
+    command("unsign 2")
+    tick(1)
+    checkBillboards(2)
+    assert(not label("Undercity"))
+    -- Settings keep the list across a reload.
+    command = login(nil)
+    checkBillboards(2)
+    assert(#DockOClockDB.signs == 2)
+    guids.target = guids[one]
+    command("unsign")
+    assert(messages[#messages]:find("Removed 2 signs", 1, true))
+    checkBillboards(0)
+    guids.target = guids[two]
+    command("sign ratchet")
+    tick(1)
+    checkBillboards(2)
+    assert(twin)
+    command("signs clear")
+    checkBillboards(0)
+    assert(#DockOClockDB.signs == 0)
+end
 
 -- An announcement is a fresh local observation. Ignore chat, dialogue,
 -- duplicates, the Horde caller and any announcement from a distant dock.

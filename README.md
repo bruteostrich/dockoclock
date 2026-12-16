@@ -41,7 +41,7 @@ Type `/doclock settings` or go to **Settings → AddOns → Dock O’Clock**. Ch
 
 **Sound gets quieter with distance.** Within 10 yards you hear the selected volume. From over 10 through 28 yards it drops by 6 dB, and beyond 28 yards it drops by 12 dB. Each clip uses its starting level until it ends or you mute it. The addon leaves WoW’s volume sliders alone.
 
-Distance is measured horizontally from your character to the attendant’s mapped position. For manually selected sentinels or when your position is unavailable, the addon tries the NPC’s interaction ranges outside combat. The station board and billboards without distance information use the selected close-range level.
+Distance is measured horizontally from your character to the attendant’s mapped position. For signs over other NPCs or when your position is unavailable, the addon tries the NPC’s interaction ranges outside combat. The station board and billboards without distance information use the selected close-range level.
 
 ## Getting the first countdown
 
@@ -85,22 +85,33 @@ Dock O’Clock checks neutral and faction-appropriate boats, zeppelins and the D
 
 Thamarian shows three boards at the junction. The Stormwind ship docks about 150 yards away at the west pier. The south boat continues to Southshore after Menethil. Target Thamarian and type `/doclock debug` to check all three times.
 
-To put a second copy of a board over a guard at the pier, **target the individual Auberdine Sentinel** and run the matching command. You can choose a different guard for each pier.
+## Signs over any NPC
 
-| Pier | Destination | Command |
-| --- | --- | --- |
-| North | Rut’theran Village | `/doclock bind north` |
-| West | Stormwind Harbor | `/doclock bind west` |
-| South | Menethil Harbor | `/doclock bind south` |
+You can put a departure board over **any NPC, anywhere**, for any stop. Target the NPC and type `/doclock sign` followed by the stop:
 
-Target a different guard and repeat the command to replace a choice. Use `/doclock unbind west` (or `north`, `south`) to remove it. The selection is saved per character using the guard’s individual ID. If that ID changes after a respawn, select the guard again. Unselected guards stay blank. The guard’s nameplate must be visible and its individual ID readable.
+| Command | What it does |
+| --- | --- |
+| `/doclock sign` | At a dock, show the nearest stop over the target. |
+| `/doclock sign ratchet` | Show the departure to Ratchet. Part of a stop's name works too, such as `orgrimmar to undercity`. |
+| `/doclock sign 12` | Use stop 12 from `/doclock stops`. |
+| `/doclock sign ratchet only` | Show it over this one NPC only. Use this for guards and other NPCs that share an ID. |
+
+Without `only`, the sign appears over every NPC with that creature ID. Add more than one sign to the same NPC and the boards stack. Away from the dock, a sign uses the saved timing for its route, the same as the station board.
+
+Manage the list with `/doclock signs`, `/doclock unsign 2` (remove sign 2), `/doclock unsign` (remove the target's signs) and `/doclock signs clear`. The list is also in `/doclock settings`, where `<` and `>` change a sign's stop and **Remove** or **Clear all** delete signs. Signs are saved per character. A sign limited to one NPC uses its individual ID, so select it again if that ID changes after a respawn.
+
+The old Auberdine commands still work. `/doclock bind west` (or `north`, `south`) puts that pier's sign over the targeted guard only, and `/doclock unbind west` removes it. Earlier guard picks become signs automatically.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `/doclock board` | Toggle the station board. |
-| `/doclock bind west` or `/doclock unbind west` | Assign the targeted sentinel or clear that pier. Also accepts `north` and `south`. |
+| `/doclock sign <stop>` | Put a board for that stop over the targeted NPC. Add `only` for this one NPC. See [Signs over any NPC](#signs-over-any-npc). |
+| `/doclock signs` or `/doclock signs clear` | List your signs, or remove them all. |
+| `/doclock unsign 2` or `/doclock unsign` | Remove sign 2, or every sign on the target. |
+| `/doclock stops` | List the stops with their numbers. |
+| `/doclock bind west` or `/doclock unbind west` | Auberdine shortcut: show that pier over the targeted guard, or clear it. Also accepts `north` and `south`. |
 | `/doclock replay` | Replay the opening on visible boards using current timing data. |
 | `/doclock demo` | Run the labeled sample on visible boards, even when no timing is available. |
 | `/doclock settings` | Open the board size sliders, sound controls and test buttons. |
@@ -118,7 +129,7 @@ Target a different guard and repeat the command to replace a choice. Use `/doclo
 | `/doclock sync off` or `/doclock sync on` | Stop or resume standalone sending and receiving. Local ride detection and saved countdowns continue. |
 | `/doclock offset 26` | Move labels above the plate by 26 UI units. Range 0–100, default 18. |
 
-Offset, minimap position, sentinel assignments, sound and standalone sharing preferences are saved per character.
+Offset, minimap position, signs, sound and standalone sharing preferences are saved per character.
 
 ## Attendants
 
@@ -130,7 +141,7 @@ Offset, minimap position, sentinel assignments, sound and standalone sharing pre
 | Powderfuse Port | [Sadi 260359](https://www.foreverwiki.net/w/Sadi/) | Steamwheedle Port |
 | Stormwind Harbor | Idrieth Mossgrove 276318 | Auberdine |
 | Auberdine | Thamarian 12656 | Rut’theran Village, Stormwind Harbor, Menethil Harbor |
-| Auberdine | Selected Auberdine Sentinel 6086 | One destination per chosen guard |
+| Anywhere | Any NPC you choose with `/doclock sign` | The stop you pick |
 | Southshore | Raul Sweete 276316 | Auberdine, then Menethil Harbor |
 | Dalaran | Arcanist Laurain 256306 | Zephras Isle |
 | Zephras Isle | High Order Dockmaster 275269 | Dalaran |

@@ -10,10 +10,8 @@ local reasons = {}
 -- A dock stays active well beyond nameplate range. Track each attendant
 -- separately from both the polling radius and the reusable plate token.
 local visits = {}
--- A pier sign can coexist with the same departure on Thamarian's stack.
--- Use a distinct display key for each sign, sharing the live stop data.
-local sentinels = {}
-local pierKeys = { north = { "north" }, west = { "west" }, south = { "south" } }
+-- A player sign can coexist with the same departure on an attendant's
+-- stack. Each sign has its own display key, sharing the live stop data.
 local MIN_WALK_OUT, MIN_WALK_BACK = 2, 0.5 -- yards, ignore small range fluctuations
 
 local function secret(value)
@@ -44,21 +42,24 @@ function Plates.CreatureID(unit)
     return id
 end
 
-function Plates.Init(settings)
-    if type(settings.sentinels) ~= "table" then settings.sentinels = {} end
-    sentinels = settings.sentinels
+-- The complete spawn GUID, only when it is readable and names this creature.
+function Plates.CreatureGUID(unit)
+    if secret(unit) or type(unit) ~= "string" then return nil end
+    local guid = creatureGUID(unit)
+    return guid
 end
 
--- NPC 6086 is shared by guards across town. Require the complete, readable
--- spawn GUID on every match, including when a nameplate token gets reused.
-function Plates.Sentinel(unit, id)
-    if id ~= 6086 then return end
+-- Attendant boards plus any player signs for this unit. A sign limited to
+-- one spawn needs the complete, readable GUID on every match, including
+-- when a nameplate token gets reused.
+local function boardKeys(unit, id)
+    local base = ns.Routes.BoardKeys(id)
+    if not ns.Signs then return base end
     local guid, creature = creatureGUID(unit)
-    if creature ~= id then return end
-    for pier in pairs(pierKeys) do
-        if sentinels[pier] == guid then return pier end
-    end
+    if creature ~= id then guid = nil end
+    return ns.Signs.Keys(id, guid, base, unit)
 end
+Plates.BoardKeys = boardKeys
 
 local function release(key)
     local label = labels[key]
@@ -78,27 +79,11 @@ local function releaseUnit(unit)
     end
 end
 
-function Plates.Bind(pier, remove)
-    local key = ns.Routes.Auberdine[pier]
-    if not key then return "Use /doclock bind north, west or south. Use /doclock unbind with the same pier." end
-    local destination = ns.Standalone.Stop(key).destination
-    if remove then
-        sentinels[pier] = nil
-    else
-        if Plates.CreatureID("target") ~= 6086 then return "Target an Auberdine Sentinel first." end
-        local guid, id = creatureGUID("target")
-        if id ~= 6086 then return "This sentinel's individual ID is unavailable. Try again outside combat." end
-        for other in pairs(pierKeys) do
-            if other ~= pier and sentinels[other] == guid then
-                return "This sentinel already serves the " .. other .. " pier. Use /doclock unbind " .. other .. " first."
-            end
-        end
-        if sentinels[pier] == guid then return "This sentinel already shows " .. destination .. "." end
-        sentinels[pier] = guid
-    end
-    release(pier)
-    visits[pier] = nil
-    return (remove and "Removed" or "Assigned") .. " the " .. destination .. " sentinel board at the " .. pier .. " pier."
+-- Drop every attached board so changed signs repaint from scratch.
+function Plates.Forget()
+    for key in pairs(labels) do release(key) end
+    for unit in pairs(tokens) do tokens[unit] = true end
+    visits = {}
 end
 
 function Plates.Removed(unit)
@@ -187,7 +172,7 @@ local function matchPlate(unit)
     -- Some plate styles only expose the association through GetNamePlateForUnit.
     if secret(token) or (token ~= nil and plateToken(token) ~= unit) then return nil end
     local id = Plates.CreatureID(unit)
-    local keys = ns.Routes.BoardKeys(id) or pierKeys[Plates.Sentinel(unit, id)]
+    local keys = boardKeys(unit, id)
     if not keys then return nil end
     local visible = plate:IsVisible()
     if secret(visible) or not visible then return nil, keys, "plate hidden" end
@@ -298,7 +283,7 @@ local function show(unit, plate, key, stop, offset, scale)
 end
 
 local function stopFor(active, key)
-    return active[ns.Routes.Auberdine[key] or key]
+    return active[ns.Signs and ns.Signs.StopOf(key) or key]
 end
 
 function Plates.Render(active, offset, percent)
@@ -374,10 +359,16 @@ local function option(name)
 end
 
 function Plates.Describe(id, active)
-    local key = ns.Routes.ByCreature[id] or Plates.Sentinel("target", id)
+    local keys = id and boardKeys("target", id)
+    local key = keys and keys[1]
     local reason = key and reasons[key]
-    if id == 6086 and not key then reason = "unassigned sentinel · /doclock bind north, west or south" end
-    local keys = ns.Routes.BoardKeys(id)
+    -- A sign for every NPC with this ID keeps its reason per nameplate.
+    local prefix = key and key:match("^(sign.-@)")
+    if prefix and not reason then
+        for k, r in pairs(reasons) do
+            if k:sub(1, #prefix) == prefix then reason = r end
+        end
+    end
     if keys and #keys > 1 then
         local count, attached, hidden = 0
         for _, k in ipairs(keys) do
@@ -397,7 +388,7 @@ function Plates.Describe(id, active)
         local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, "target")
         if not ok or secret(plate) then reason = "restricted plate"
         elseif not plate then reason = "no target plate"
-        elseif not key then reason = "unmapped NPC"
+        elseif not key then reason = "no board · /doclock sign <stop> adds one"
         else reason = "plate found, owner unavailable" end
     end
     return string.format("%s · NPC plates %s · always show %s", reason or "target a shipmaster",

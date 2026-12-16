@@ -42,6 +42,7 @@ local function widget(kind)
         self.value = value
         self.scripts.OnValueChanged(self, value)
     end
+    function control:Show() self.shown = true end
     function control:Hide()
         self.shown = false
         if self.scripts.OnHide then self.scripts.OnHide(self) end
@@ -183,3 +184,35 @@ options.Init(db)
 assert(db.tickEvery == 1 and not five.checked)
 assert(station.value == 100 and billboard.value == 110)
 assert(options.Change("station", "105") and station.value == 105 and resized == 4)
+
+-- The signs list pages, steps a sign's stop and removes signs.
+do
+    local signs = ns.Signs
+    local store = { signs = {
+        { npc = 6740, stop = "boat-bootybay-ratchet:a", name = "Innkeeper" },
+        { npc = 68, guid = "Creature-0-1-2-3-68-01", stop = "zeppelin-orgrimmar-undercity:a", name = "Guard" },
+        { npc = 1, stop = "not-a-stop:a" },
+    } }
+    for i = 1, 5 do store.signs[#store.signs + 1] = { npc = 100 + i, stop = "boat-bootybay-ratchet:b" } end
+    signs.Init(store)
+    assert(#signs.List() == 7 and signs.List()[1].id and signs.List()[2].guid)
+    options.Refresh()
+    local buttons = widgets.Button
+    -- Test roll, test tick, then five rows of <, >, Remove, then page <, >, Clear all.
+    local prev1, next1, remove1 = buttons[3], buttons[4], buttons[5]
+    local prevPage, nextPage, clear = buttons[18], buttons[19], buttons[20]
+    assert(prevPage.enabled == false and nextPage.enabled == true and clear.enabled == true)
+    local before = signs.List()[1].stop
+    next1:Click()
+    assert(signs.List()[1].stop ~= before)
+    prev1:Click()
+    assert(signs.List()[1].stop == before)
+    nextPage:Click()
+    assert(nextPage.enabled == false and prevPage.enabled == true)
+    -- Page two holds signs 6 and 7. The first row removes sign 6.
+    local sixth = signs.List()[6]
+    remove1:Click()
+    assert(#signs.List() == 6 and signs.List()[6] ~= sixth)
+    clear:Click()
+    assert(#signs.List() == 0 and clear.enabled == false)
+end

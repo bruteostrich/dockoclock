@@ -3,6 +3,7 @@ local Options = {}
 ns.Options = Options
 local db, category, refresh, sizeChanged
 local MIN_SIZE, MAX_SIZE, SIZE_STEP = 50, 150, 5
+local SIGN_ROWS, SIGN_TOP, SIGN_PITCH = 5, 500, 28
 
 local function sizePercent(value)
     if type(value) == "number" and value >= MIN_SIZE and value <= MAX_SIZE then
@@ -81,12 +82,17 @@ local function build(panel)
         end)
         return check
     end
-    local function button(x, caption, kind)
+    local function action(x, y, w, caption, onClick)
         local control = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-        control:SetSize(124, 26)
-        control:SetPoint("TOPLEFT", x, -398)
+        control:SetSize(w, 24)
+        control:SetPoint("TOPLEFT", x, -y)
         control:SetText(caption)
-        control:SetScript("OnClick", function() ns.Audio.Preview(kind) end)
+        control:SetScript("OnClick", onClick)
+        return control
+    end
+    local function button(x, caption, kind)
+        local control = action(x, 398, 124, caption, function() ns.Audio.Preview(kind) end)
+        control:SetHeight(26)
         return control
     end
     local function slider(name, key, caption, y, minimum, maximum, step, lowText, highText)
@@ -131,6 +137,87 @@ local function build(panel)
     local tickTest = button(154, "Test tick", "tick")
     local hint = text(436, "")
 
+    -- Signs: boards the player put over NPCs with /doclock sign. Each row
+    -- steps through stops or removes its sign. Five rows to a page.
+    local signs = ns.Signs
+    local page = 1
+    local signTitle = text(470, "Signs", "GameFontNormal")
+    local signHint = text(SIGN_TOP + SIGN_ROWS * SIGN_PITCH + 6,
+        "Target any NPC and type /doclock sign <stop> to add one. /doclock stops lists the stops.",
+        "GameFontHighlightSmall")
+    local signRows = {}
+    local function changed()
+        if ns.SignsChanged then ns.SignsChanged() else refresh() end
+    end
+    local function row(i)
+        local y = SIGN_TOP + (i - 1) * SIGN_PITCH
+        local r = {}
+        r.who = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        r.who:SetPoint("TOPLEFT", 20, -(y + 6))
+        r.who:SetSize(220, 14)
+        r.who:SetJustifyH("LEFT")
+        r.stop = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        r.stop:SetPoint("TOPLEFT", 276, -(y + 6))
+        r.stop:SetSize(250, 14)
+        r.stop:SetJustifyH("LEFT")
+        local function index() return (page - 1) * SIGN_ROWS + i end
+        r.prev = action(244, y, 28, "<", function()
+            signs.Step(index(), -1)
+            changed()
+        end)
+        r.next = action(530, y, 28, ">", function()
+            signs.Step(index(), 1)
+            changed()
+        end)
+        r.remove = action(564, y, 80, "Remove", function()
+            signs.Remove(index())
+            changed()
+        end)
+        return r
+    end
+    for i = 1, SIGN_ROWS do signRows[i] = row(i) end
+    local prevPage = action(400, 466, 28, "<", function()
+        page = page - 1
+        refresh()
+    end)
+    local nextPage = action(432, 466, 28, ">", function()
+        page = page + 1
+        refresh()
+    end)
+    local clear = action(564, 466, 80, "Clear all", function()
+        signs.Clear()
+        changed()
+    end)
+    local function showSigns()
+        local list = signs.List()
+        local pages = math.max(1, math.ceil(#list / SIGN_ROWS))
+        page = math.min(math.max(page, 1), pages)
+        signTitle:SetText(#list == 0 and "Signs" or string.format("Signs (%d) · page %d of %d", #list, page, pages))
+        prevPage:SetEnabled(page > 1)
+        nextPage:SetEnabled(page < pages)
+        clear:SetEnabled(#list > 0)
+        for i, r in ipairs(signRows) do
+            local sign = list[(page - 1) * SIGN_ROWS + i]
+            local controls = { r.who, r.stop, r.prev, r.next, r.remove }
+            for _, control in ipairs(controls) do
+                if sign then control:Show() else control:Hide() end
+            end
+            if sign then
+                local who = (sign.name or ("NPC " .. sign.npc)) .. (sign.guid and " · this one" or "")
+                if sign.zone then who = who .. " · " .. sign.zone end
+                r.who:SetText(who)
+                r.stop:SetText(signs.StopText(sign.stop))
+            end
+        end
+        if #list == 0 then
+            signRows[1].who:Show()
+            signRows[1].who:SetText("No signs yet.")
+        end
+        signHint:SetText(#list == 0
+            and "Target any NPC and type /doclock sign <stop> to add one. /doclock stops lists the stops."
+            or "Use < and > to change a sign's stop. Signs are saved for this character.")
+    end
+
     refresh = function()
         syncing = true
         local enabled = db.sound ~= "off"
@@ -151,6 +238,7 @@ local function build(panel)
         else
             hint:SetText("Tests play at close range. At the dock, sounds get quieter as you walk away.")
         end
+        showSigns()
         syncing = false
     end
     panel:SetScript("OnShow", refresh)
@@ -181,6 +269,11 @@ function Options.Init(settings, onSizeChanged)
     else db.tick = db.sound ~= "board" end
     apply(db.sound ~= "off")
     register()
+end
+
+-- Repaint the open page after signs change from a slash command.
+function Options.Refresh()
+    if refresh then refresh() end
 end
 
 function Options.Open()
