@@ -7,9 +7,11 @@ ns.Standalone = Standalone
 local index = {}
 for id, path in pairs(ns.Paths) do
     for i, stop in ipairs(path.stops) do
+        local destination = path.stops[i % #path.stops + 1]
         index[stop.id .. ":" .. stop.side] = {
             path = id, stop = stop, kind = path.kind,
-            destination = path.stops[i % #path.stops + 1].name,
+            destination = destination.name,
+            destinationKey = destination.id .. ":" .. destination.side,
         }
     end
 end
@@ -18,12 +20,13 @@ function Standalone.Stop(key)
     return index[key]
 end
 
--- The two Alliance Skycutter attendants announce the arrival itself.
+-- Skycutter attendants who announce an arrival. Brix is a board anchor only.
 -- Require a monster event, the matching speaker, line and nearby dock.
 -- No general chat, flavor lines or other Skycutters feed this clock.
 local callers = {
     ["Arcanist Laurain"] = 256306,
     ["High Order Dockmaster"] = 275269,
+    ["Windshapers Dockmaster"] = 275270,
 }
 function Standalone.Announcement(text, speaker)
     if issecretvalue and (issecretvalue(text) or issecretvalue(speaker)) then return end
@@ -45,28 +48,6 @@ function Standalone.Announcement(text, speaker)
     end
 end
 
-local function nearby(x, y, map, previous)
-    local rows = {}
-    local faction = UnitFactionGroup("player")
-    if issecretvalue and issecretvalue(faction) then faction = nil end
-    for _, path in pairs(ns.Paths) do
-        if not path.faction or path.faction == faction then
-            for _, pier in ipairs(path.stops) do
-                if pier.map == map then
-                    local d2 = (x - pier.x)^2 + (y - pier.y)^2
-                    -- Routes.Nearby checks both the pier and distant attendants.
-                    if d2 <= ns.Routes.SEARCH^2 then
-                        rows[#rows + 1] = {
-                            id = pier.id, side = pier.side, kind = path.kind, distanceYards = math.sqrt(d2),
-                        }
-                    end
-                end
-            end
-        end
-    end
-    return ns.Routes.Nearby(index, rows, previous)
-end
-
 -- Durations are measured modulo the cycle so a call spanning phase zero
 -- (Feathermoon) has the same behavior as any other boarding interval.
 function Standalone.Countdown(path, pier, epochMs, server)
@@ -81,15 +62,33 @@ function Standalone.Countdown(path, pier, epochMs, server)
     return math.ceil(wait / 1000), math.ceil((wait + dwell) / 1000)
 end
 
--- A saved phase drives the same live countdown in either timing mode.
+-- Only display consumers can fall back to the independent clocks.
+-- Gossip and observation always use the normal Voyager-compatible ledger.
+function Standalone.Record(path)
+    return ns.Ledger.Get(path) or (ns.Nauticus and ns.Nauticus.Get(path))
+        or (ns.OneForAll and ns.OneForAll.Get(path))
+end
+
+function Standalone.Predict(key, record, server)
+    if record.source == "Nauticus" then
+        local route = ns.NauticRoutes[record.transit]
+        return Standalone.Countdown(route, route.stops[key], record.epochMs, server)
+    elseif record.source == "OneForAll" then
+        return ns.OneForAll.Predict(key, record, server)
+    end
+    local info = index[key]
+    return Standalone.Countdown(ns.Paths[info.path], info.stop, record.epochMs, server)
+end
+
+-- A calculated timetable has no observation age.
 function Standalone.Apply(row, key, prior, now, server, record)
     local info = index[key]
-    local arrival, departure = Standalone.Countdown(ns.Paths[info.path], info.stop, record.epochMs, server)
+    local arrival, departure = Standalone.Predict(key, record, server)
     -- Changing the calibration is not evidence of a departure.
     local history = prior and prior.record == record and prior.state or nil
     row.record = record
     row.state = ns.Timing.Evaluate(history, now, key, arrival, departure, true, nil,
-        info.path, server - record.seenAt, not record.verified)
+        info.path, record.seenAt and server - record.seenAt, not record.verified)
 end
 
 function Standalone.Read(previous, now)
@@ -101,12 +100,11 @@ function Standalone.Read(previous, now)
     if path and ns.Ledger.Observe(path, epoch) then ns.Sync.Publish(path) end
     if not x or riding then return {} end
 
-    local active = nearby(x, y, map, previous)
+    local active = ns.Routes.Nearby(index, nil, previous, x, y, map)
     for key, row in pairs(active) do
         local info = index[key]
-        local record = ns.Ledger.Get(info.path)
-        local age = record and server - record.seenAt
-        if not record or not record.verified or age >= ns.Ledger.FRESH then
+        local record = Standalone.Record(info.path)
+        if not record or not record.verified or server - record.seenAt >= ns.Ledger.FRESH then
             ns.Sync.Request(info.path)
         end
         if record then

@@ -1,5 +1,5 @@
 local addon, ns = ...
-local Display = { HEIGHT = 76 }
+local Display = { WIDTH = 244, HEIGHT = 76 }
 ns.Display = Display
 
 local MEDIA = "Interface\\AddOns\\" .. addon .. "\\Media\\"
@@ -48,6 +48,7 @@ local function hide(cell)
 end
 
 local function place(cell, frame, x, y, width, height)
+    cell.x, cell.y = x, y
     cell.half, cell.width = height/2, width
     cell.top:ClearAllPoints()
     cell.bottom:ClearAllPoints()
@@ -109,7 +110,8 @@ local function draw(cell, now)
         moving:Show()
     end
     local projection = math.abs(cosine)
-    moving:SetSize(cell.width, math.max(0.05, cell.half * projection))
+    cell.movingHeight = math.max(0.05, cell.half * projection)
+    moving:SetSize(cell.width, cell.movingHeight)
     local shade = 0.56 + 0.44 * projection
     local color = cell.color
     moving:SetVertexColor(color[1]*shade, color[2]*shade, color[3]*shade)
@@ -157,11 +159,14 @@ local function updateRow(label, bank, text, color, now, duration, box)
     if row.text == text and row.color == color then return end
     local clock, lower = bank == "clock", bank == "status"
     local count = #text
+    local layout = not row.text or #row.text ~= count
+    if layout and label.projected then label.needsLayout = true end
     local x, y, w, h, gap = 10, 9, 224, 30, count > 12 and 0.7 or 1.4
     if lower then y, w, h, gap = 44, 138, 23, 1 end
     if clock then x, y, w, h, gap = 156, 44, 78, 23, 1 end
     if box then x, y, w, h, gap = box.x, box.y, box.w, box.h, box.gap end
-    local width = (w-gap*(count-1)) / (clock and count-0.5 or count)
+    -- An empty optional field only needs to hide its previous cells.
+    local width = count > 0 and (w-gap*(count-1)) / (clock and count-0.5 or count)
     local first = text:find("%S") or 1
     local last = #text:gsub(" +$", "")
     for i = 1, count do
@@ -173,7 +178,7 @@ local function updateRow(label, bank, text, color, now, duration, box)
         end
         local ch = text:sub(i,i)
         local size = clock and ch == ":" and width/2 or width
-        if not row.text or #row.text ~= count then place(cell, label.frame, x, y, size, h) end
+        if layout then place(cell, label.frame, x, y, size, h) end
         x = x + size + gap
         if cell.goal ~= ch or cell.color ~= color or (duration and (not clock or not row.text)) then
             local from = cell.goal or " "
@@ -242,15 +247,17 @@ local function destinationText(name)
     return string.rep(" ",left) .. text .. string.rep(" ",padding-left)
 end
 
-function Display.CreateBillboard(plate)
+function Display.CreateBillboard(plate, projected)
     local frame = CreateFrame("Frame", nil, plate)
     frame:Hide()
     frame:EnableMouse(false)
-    frame:SetSize(244, Display.HEIGHT)
-    local cabinet = frame:CreateTexture(nil, "BACKGROUND")
-    cabinet:SetAllPoints()
-    cabinet:SetTexture(MEDIA .. "Cabinet.tga")
-    local label = { frame = frame, destination = {}, status = {}, clock = {}, active = {} }
+    frame:SetSize(Display.WIDTH, Display.HEIGHT)
+    if not projected then
+        local cabinet = frame:CreateTexture(nil, "BACKGROUND")
+        cabinet:SetAllPoints()
+        cabinet:SetTexture(MEDIA .. "Cabinet.tga")
+    end
+    local label = { frame = frame, projected = projected, destination = {}, status = {}, clock = {}, active = {} }
     label.advance = function() advance(label, GetTime()) end
     return label
 end
@@ -301,9 +308,69 @@ function Display.Update(label, destination, state, returning)
     end
     updateRow(label, "clock", clock, color, now, duration)
     if duration ~= 0 and not label.running then
-        label.frame:SetScript("OnUpdate", label.advance)
+        -- Plane.Draw advances the flaps immediately before mapping their corners.
+        if not label.projected then label.frame:SetScript("OnUpdate", label.advance) end
         label.running = true
     end
+end
+
+-- A compact row along the top edge. Key by boarding stop so another
+-- pier appearing or disappearing never restarts a neighboring countdown.
+local dock, pool = {}, {}
+local GAP, TOP = 6, 52
+
+local function releaseDock(key, label)
+    label.frame:Hide()
+    Display.Clear(label)
+    label.frame:ClearAllPoints()
+    label.key, label.slot, label.scale = nil, nil, nil
+    dock[key], pool[#pool + 1] = nil, label
+end
+
+-- Only physical stops belong here. A saved sign on a distant NPC must
+-- never cause a trip to appear on the player's screen.
+function Display.RenderDock(nearby, percent, previousPlates)
+    for key, label in pairs(dock) do
+        if not nearby[key] then releaseDock(key, label) end
+    end
+    if not next(nearby) then return end
+    local keys = {}
+    for key in pairs(nearby) do keys[#keys + 1] = key end
+    table.sort(keys, function(a, b)
+        local left, right = nearby[a].destination, nearby[b].destination
+        if left == right then return a < b end
+        return left < right
+    end)
+    local pitch = Display.WIDTH + GAP
+    local scale = math.min(percent / 100, (UIParent:GetWidth() - 32) / (#keys * pitch - GAP))
+    if scale <= 0 then return end
+    for i, key in ipairs(keys) do
+        local stop, label = nearby[key], dock[key]
+        local entering = not label
+        if entering then
+            label = table.remove(pool) or Display.CreateBillboard(UIParent)
+            label.key, dock[key] = key, label
+        end
+        local slot = i - (#keys + 1) / 2
+        if label.slot ~= slot or label.scale ~= scale then
+            label.frame:ClearAllPoints()
+            label.frame:SetScale(scale)
+            label.frame:SetPoint("TOP", UIParent, "TOP", slot * pitch, -TOP / scale)
+            label.slot, label.scale = slot, scale
+        end
+        -- Enabling the screen copy of a visible board needn't replay it.
+        Display.Update(label, stop.destination, stop.state, entering and previousPlates[key])
+        label.frame:Show()
+    end
+end
+
+function Display.ReplayDock(demo)
+    if not next(dock) then return false end
+    for _, label in pairs(dock) do
+        Display.Clear(label)
+        if demo then label.demoAt = GetTime() end
+    end
+    return true
 end
 
 -- Each sample is isolated from the live polling history, even at the pier.

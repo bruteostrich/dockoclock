@@ -146,7 +146,7 @@ local asker = client("Asker")
 friendbox = {}
 asker.Sync.Request()
 advance(1)
-assert(#friendbox == 8 and friendbox[1].text:match("^~RR|v=[^|]+|m=ff7|h=000000|rs=NORMAL$"))
+assert(#friendbox == 8 and friendbox[1].text:match("^~RR|v=[^|]+|m=fff|h=000000|rs=NORMAL$"))
 friendbox = {}
 advance(1000)
 asker.Sync.Request()

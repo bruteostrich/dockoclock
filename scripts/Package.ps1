@@ -23,6 +23,7 @@ if ($ClientExe) {
 $files = [ordered]@{
     'DockOClock.toc' = Join-Path $addon 'DockOClock.toc'
     'COPYING.txt' = Join-Path $addon 'COPYING.txt'
+    'NauticusLicense.txt' = Join-Path $addon 'NauticusLicense.txt'
     'README.md' = Join-Path $root 'README.md'
 }
 foreach ($line in $toc) {
@@ -32,7 +33,7 @@ foreach ($line in $toc) {
     }
     $files[$line] = Join-Path $addon $line
 }
-if ($files.Count -le 3) { throw 'No Lua modules in TOC' }
+if ($files.Count -le 4) { throw 'No Lua modules in TOC' }
 foreach ($name in 'Cabinet.tga', 'Flaps.tga') {
     $files["Media/$name"] = Join-Path $addon "Media/$name"
 }

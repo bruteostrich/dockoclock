@@ -104,7 +104,7 @@ function Voyager.Read(previous, now)
         -- A failed, untimed or invalid result cannot erase a known cycle.
         -- Recalculate from server time instead of freezing the last digits.
         if info and (useSaved or not stop.state.seconds) then
-            local saved = record or ns.Ledger.Get(info.path)
+            local saved = record or ns.Standalone.Record(info.path)
             if saved then ns.Standalone.Apply(stop, key, previous[key], now, GetServerTime(), saved) end
         end
     end

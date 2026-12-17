@@ -7,11 +7,14 @@ ns.Plates = Plates
 -- can carry multiple boards, but a second token cannot duplicate them.
 local tokens, labels, pool = {}, {}, {}
 local reasons = {}
+local sizeDriver, view = nil, { sample = 0 }
 -- A dock stays active well beyond nameplate range. Track each attendant
 -- separately from both the polling radius and the reusable plate token.
 local visits = {}
--- A player sign can coexist with the same departure on an attendant's
--- stack. Each sign has its own display key, sharing the live stop data.
+local guardPosts = {}
+-- Only learn a guard's identity where the post is unambiguous. This is
+-- not a visibility limit. The nearest other guard is over 75 yards away.
+local LEARN_POST = 32
 local MIN_WALK_OUT, MIN_WALK_BACK = 2, 0.5 -- yards, ignore small range fluctuations
 
 local function secret(value)
@@ -43,9 +46,10 @@ function Plates.CreatureID(unit)
 end
 
 -- The complete spawn GUID, only when it is readable and names this creature.
-function Plates.CreatureGUID(unit)
+function Plates.CreatureGUID(unit, expectedID)
     if secret(unit) or type(unit) ~= "string" then return nil end
-    local guid = creatureGUID(unit)
+    local guid, id = creatureGUID(unit)
+    if expectedID and id ~= expectedID then return nil end
     return guid
 end
 
@@ -55,11 +59,17 @@ end
 local function boardKeys(unit, id)
     local base = ns.Routes.BoardKeys(id)
     if not ns.Signs then return base end
-    local guid, creature = creatureGUID(unit)
-    if creature ~= id then guid = nil end
-    return ns.Signs.Keys(id, guid, base, unit)
+    local guid = Plates.CreatureGUID(unit, id)
+    return ns.Signs.Keys(id, guid, base, unit), guid
 end
 Plates.BoardKeys = boardKeys
+
+-- "all" produces one key per plate. Track its actual owner across token
+-- changes, keeping the token as a fallback when WoW conceals the GUID.
+local function ownerKey(key, guid)
+    local prefix = guid and key:match("^(sign.-@)")
+    return prefix and (prefix .. guid) or key
+end
 
 local function release(key)
     local label = labels[key]
@@ -70,20 +80,15 @@ local function release(key)
     label.frame:ClearAllPoints()
     label.frame:SetParent(UIParent)
     label.plate, label.offset, label.key, label.relative, label.unit = nil, nil, nil, nil, nil
+    label.stack, label.rowOffset = nil, nil
     pool[#pool + 1] = label
+    if sizeDriver and not next(labels) then sizeDriver:SetScript("OnUpdate", nil) end
 end
 
 local function releaseUnit(unit)
     for key, label in pairs(labels) do
         if label.unit == unit then release(key) end
     end
-end
-
--- Drop every attached board so changed signs repaint from scratch.
-function Plates.Forget()
-    for key in pairs(labels) do release(key) end
-    for unit in pairs(tokens) do tokens[unit] = true end
-    visits = {}
 end
 
 function Plates.Removed(unit)
@@ -102,7 +107,8 @@ end
 
 function Plates.Reset()
     for unit in pairs(tokens) do Plates.Removed(unit) end
-    reasons, visits = {}, {}
+    if ns.Signs then ns.Signs.SelectSentinel() end
+    reasons, visits, guardPosts = {}, {}, {}
 end
 
 -- Use only attached live boards. The next render rechecks visibility and
@@ -165,26 +171,157 @@ function Plates.Reconcile()
     for _, plate in pairs(plates) do pcall(remember, plate) end
 end
 
-local function matchPlate(unit)
+local function ownedPlate(unit)
     local plate = C_NamePlate.GetNamePlateForUnit(unit)
     if not accessible(plate) then return nil end
     local token = owner(plate)
     -- Some plate styles only expose the association through GetNamePlateForUnit.
     if secret(token) or (token ~= nil and plateToken(token) ~= unit) then return nil end
-    local id = Plates.CreatureID(unit)
-    local keys = boardKeys(unit, id)
-    if not keys then return nil end
+    return plate
+end
+
+local function hiddenReason(unit, plate)
     local visible = plate:IsVisible()
-    if secret(visible) or not visible then return nil, keys, "plate hidden" end
+    if secret(visible) or not visible then return "plate hidden" end
     if plate.GetEffectiveAlpha then
         local alpha = plate:GetEffectiveAlpha()
-        if secret(alpha) or alpha <= 0 then return nil, keys, "plate faded" end
+        if secret(alpha) or alpha <= 0 then return "plate faded" end
     end
     if C_NamePlateManager and C_NamePlateManager.IsNamePlateUnitBehindCamera then
         local behind = C_NamePlateManager.IsNamePlateUnitBehindCamera(unit)
-        if secret(behind) or behind then return nil, keys, "behind camera" end
+        if secret(behind) or behind then return "behind camera" end
     end
-    return plate, keys
+end
+
+local function matchPlate(unit)
+    local plate = ownedPlate(unit)
+    if not plate then return nil end
+    local id = Plates.CreatureID(unit)
+    local keys, guid = boardKeys(unit, id)
+    if not keys then return nil end
+    local reason = hiddenReason(unit, plate)
+    if reason then return nil, keys, reason, guid end
+    return plate, keys, nil, guid, id
+end
+
+-- Optional camera landmark only. Resolve once per poll and verify ownership
+-- before every sample. No board, route, or saved NPC binding is required.
+function Plates.ReferenceUnit(guid)
+    for unit in pairs(tokens) do
+        if creatureGUID(unit) == guid then return unit end
+    end
+end
+
+function Plates.ReferencePoint(unit, guid)
+    if not unit or not tokens[unit] or creatureGUID(unit) ~= guid then return end
+    local plate = ownedPlate(unit)
+    if not plate or hiddenReason(unit, plate) then return end
+    local x, y = plate:GetCenter()
+    return x, y, plate:GetEffectiveScale()
+end
+
+function Plates.Stationary(unit)
+    if not GetUnitSpeed then return true end
+    if secret(unit) or type(unit) ~= "string" then return false end
+    local ok, speed = pcall(GetUnitSpeed, unit)
+    return ok and not secret(speed) and speed == 0
+end
+
+-- A pier has at most two guards. Use a readable identity for this visit,
+-- but do not write the new spawn GUID over the player's original choice.
+local function sentinelCandidate(unit, active, nearest, canLearn)
+    if Plates.CreatureID(unit) ~= 6086 then return end
+    local guid = Plates.CreatureGUID(unit, 6086)
+    if not guid then return end
+    local plate = ownedPlate(unit)
+    if not plate or hiddenReason(unit, plate) or not Plates.Stationary(unit) then return end
+    local point = ns.Routes.SentinelPosition(unit)
+    local post
+    if point then
+        post = ns.Routes.ClosestSentinelPost(point)
+        if not ns.Routes.NearPost(point, ns.Routes.SentinelPosts[post], 18) then return end
+        guardPosts[guid] = post
+    else
+        -- Near a post we can confidently identify a guard for this visit.
+        -- At the edge of nameplate range the junction and a pier can overlap.
+        -- An unfamiliar guard is eligible immediately, even at the far edge.
+        if canLearn then guardPosts[guid] = nearest end
+        post = guardPosts[guid] or nearest
+    end
+    local anchor, sign, pier = ns.Signs.SentinelPost(post, active, guid)
+    if not anchor then return end
+    local score = 500
+    if point then
+        if not ns.Routes.NearPost(point, anchor, 18) then return end
+        score = (point.x - anchor.x)^2 + (point.y - anchor.y)^2
+    elseif CheckInteractDistance and not (InCombatLockdown and InCombatLockdown()) then
+        -- Without NPC coordinates, prefer a guard in interaction range.
+        local ok, near = pcall(CheckInteractDistance, unit, 4)
+        if ok and not secret(near) and (near == true or near == 1) then score = 400 end
+    end
+    return guid, score, pier, sign, point or anchor
+end
+
+local function selectSentinel(position, active)
+    local nearest, distance2 = ns.Routes.ClosestSentinelPost(position)
+    if not nearest then
+        if next(guardPosts) then guardPosts = {} end
+        return ns.Signs.SelectSentinel()
+    end
+    local canLearn = distance2 <= LEARN_POST^2
+    -- Only one guard stands at the junction. If we already recognize that
+    -- plate, a second guard coming into view belongs to the nearest pier.
+    if nearest == "junction" and not canLearn then
+        for guid, post in pairs(guardPosts) do
+            if post == "junction" and Plates.ReferenceUnit(guid) then
+                nearest = ns.Routes.ClosestSentinelPost(position, true) or nearest
+                break
+            end
+        end
+    end
+    local lastPier, lastGUID = ns.Signs.SentinelChoice()
+    local chosen, best, chosenPier, chosenSign, chosenPoint
+    for unit in pairs(tokens) do
+        local ok, guid, score, pier, sign, point = pcall(sentinelCandidate, unit, active, nearest, canLearn)
+        if ok and guid then
+            -- A manual pick takes precedence, then keep a visible guard
+            -- rather than bouncing between twins whenever the camera moves.
+            if sign and guid == sign.guid then score = -2
+            elseif lastPier == pier and guid == lastGUID then score = -1 end
+            if not best or score < best or score == best and guid < chosen then
+                chosen, best, chosenPier, chosenSign = guid, score, pier, sign
+                chosenPoint = point
+            end
+        end
+    end
+    ns.Signs.SelectSentinel(chosenPier, chosen, chosenSign)
+    return chosen, chosenPoint
+end
+
+local function cameraCandidate(unit, guid, id)
+    local plate = ownedPlate(unit)
+    if not plate or hiddenReason(unit, plate) or not Plates.Stationary(unit) then return false end
+    if UnitCreatureID and Plates.CreatureID(unit) ~= id then return false end
+    return creatureGUID(unit) == guid
+end
+
+-- Snapshot eligible landmarks without consulting the target or the list
+-- of signs. During token handoffs neither copy of a GUID is trustworthy.
+function Plates.CameraUnits()
+    local units, seen = {}, {}
+    for unit in pairs(tokens) do
+        local guid, id = creatureGUID(unit)
+        if guid then
+            if seen[guid] then
+                units[guid] = nil
+            else
+                seen[guid] = true
+                local ok, eligible = pcall(cameraCandidate, unit, guid, id)
+                if ok and eligible then units[guid] = { unit = unit, id = id } end
+            end
+        end
+    end
+    return units
 end
 
 local function nameAnchor(plate, unit)
@@ -226,11 +363,28 @@ local function range(key, stop)
     return stop.distanceYards, "pier"
 end
 
-local function visibleVisit(key, stop, attaching)
+-- Custom signs can be a continent away from their departure. Use the
+-- player's last position with the sign in view as the reference point.
+local function displacement(visit, position)
+    if position and visit.origin and position.map == visit.origin.map then
+        return math.sqrt((position.x - visit.origin.x)^2 + (position.y - visit.origin.y)^2)
+    end
+end
+
+local function visibleVisit(key, stop, attaching, position)
     local visit = visits[key]
     -- New polls give us new stop records. Skip unrelated nameplate events.
     if not attaching and visit and visit.sample == stop then return visit, false end
     local restore = attaching and visit ~= nil
+    if ns.Signs and ns.Signs.StopOf(key) then
+        visit = visit or { source = "sign" }
+        if attaching and visit.peak and visit.peak >= MIN_WALK_OUT then
+            local yards = displacement(visit, position)
+            if yards and visit.peak - yards >= MIN_WALK_BACK then restore = false end
+        end
+        visit.origin, visit.peak, visit.sample = position, nil, stop
+        return visit, restore
+    end
     local yards, source = range(key, stop)
     if not visit or visit.source ~= source then visit = { source = source } end
     if attaching then
@@ -247,7 +401,67 @@ local function visibleVisit(key, stop, attaching)
     return visit, restore
 end
 
-local function show(unit, plate, key, stop, offset, scale)
+-- Sample the lens once and solve each visible dockmaster once, even
+-- when several departures share a nameplate. Offsets use child units.
+local function sampleView()
+    view.sample = view.sample + 1
+    local ok, issue = pcall(ns.WorldCamera.Sample, view)
+    view.ready = ok and not issue
+end
+
+local function measure(stack)
+    stack.sample = view.sample
+    local scale, ratio, depth
+    if view.ready then
+        local ok
+        ok, scale, ratio, depth = pcall(ns.WorldCamera.BillboardScale, view, stack.point,
+            stack.plate, stack.multiplier)
+        if not ok then scale = nil end
+    end
+    if not scale then scale, ratio, depth = stack.multiplier, 1, nil end
+    stack.scale, stack.gap, stack.depth = scale, stack.offset*ratio/scale, depth
+end
+
+local function newStack(plate, point, offset, scale, screenFixed, sampled)
+    local stack = { plate = plate, offset = offset, multiplier = scale, scale = scale, gap = offset/scale }
+    if screenFixed or not point or not GetCameraZoom or not ns.WorldCamera then return stack, sampled end
+    stack.point = point
+    if not sampled then
+        view.fov, view.source = ns.WorldCamera.FOV()
+        sampleView()
+    end
+    measure(stack)
+    return stack, true
+end
+
+local function setScale(label, scale)
+    if (label.scale or 1) ~= scale then
+        label.frame:SetScale(scale)
+        label.scale = scale
+    end
+end
+
+-- Resizing is independent of the one-second timetable and the flaps'
+-- own animation. Never move, scale or change the underlying nameplate.
+local function resizeLabel(label)
+    local stack = label.stack
+    if stack.sample ~= view.sample then measure(stack) end
+    setScale(label, stack.scale)
+    local offset = stack.gap + label.rowOffset
+    if label.offset ~= offset then
+        label.frame:SetPoint("BOTTOM", label.relative, "TOP", 0, offset)
+        label.offset = offset
+    end
+end
+
+local function resizeBoards()
+    sampleView()
+    for _, label in pairs(labels) do
+        if label.stack then pcall(resizeLabel, label) end
+    end
+end
+
+local function show(unit, plate, key, stop, rowOffset, stack, position, silent)
     local label = labels[key]
     if label and (label.plate ~= plate or label.unit ~= unit) then
         release(key)
@@ -259,10 +473,9 @@ local function show(unit, plate, key, stop, offset, scale)
         labels[key] = label
         label.unit = unit
     end
-    if (label.scale or 1) ~= scale then
-        label.frame:SetScale(scale)
-        label.scale = scale
-    end
+    label.stack, label.rowOffset = stack.point and stack or nil, rowOffset
+    local offset = stack.gap + rowOffset
+    setScale(label, stack.scale)
     local ok, relative = pcall(nameAnchor, plate, unit)
     if not ok then relative = plate end
     if label.plate ~= plate or label.offset ~= offset or label.relative ~= relative then
@@ -276,7 +489,10 @@ local function show(unit, plate, key, stop, offset, scale)
     -- Reading coordinates can be blocked even when normal anchoring works.
     local readable, fits = pcall(onScreen, label.frame)
     if readable and not fits then return false end
-    local visit, restore = visibleVisit(key, stop, attaching)
+    local visit, restore = visibleVisit(key, stop, attaching, position)
+    -- The screen copy owns the sound for this stop even if the plate
+    -- appears later or disappears partway through an opening roll.
+    label.silent = silent
     ns.Display.Update(label, stop.destination, stop.state, restore)
     visits[key] = visit
     return true
@@ -286,19 +502,28 @@ local function stopFor(active, key)
     return active[ns.Signs and ns.Signs.StopOf(key) or key]
 end
 
-function Plates.Render(active, offset, percent)
+function Plates.Render(active, offset, percent, screenFixed, screen)
     local scale = (percent or 100) / 100
+    local sampled, dynamic
     local shown = {}
     reasons = {}
     for key in pairs(labels) do
         if not stopFor(active, key) then release(key) end
     end
     if not next(active) then
+        if ns.Signs then ns.Signs.SelectSentinel() end
+        if next(guardPosts) then guardPosts = {} end
         if next(visits) then visits = {} end
         return shown
     end
+    local position, sentinelGUID, sentinelPoint
+    if ns.Signs then
+        local x, y, map = ns.Routes.PlayerPosition()
+        if x then position = { x = x, y = y, map = map } end
+        sentinelGUID, sentinelPoint = selectSentinel(position, active)
+    end
     for unit, previous in pairs(tokens) do
-        local ok, plate, keys, reason = pcall(matchPlate, unit)
+        local ok, plate, keys, reason, guid, id = pcall(matchPlate, unit)
         -- A token can change owners without a removal event. Reuse its
         -- frames before painting any of the new attendant's boards.
         if previous ~= true and previous ~= keys then releaseUnit(unit) end
@@ -308,13 +533,26 @@ function Plates.Render(active, offset, percent)
             -- clipped top board leaves the lower boards in their places.
             -- Offsets are in the scaled child's units. Keep the requested
             -- gap above the NPC fixed and scale the stack with its boards.
-            local y = offset / scale
-            for _, key in ipairs(keys) do
+            local stack, y = nil, 0
+            for _, rawKey in ipairs(keys) do
+                local key = ownerKey(rawKey, guid)
                 local stop = stopFor(active, key)
                 if stop and not shown[key] then
                     local painted, visible
-                    if plate then painted, visible = pcall(show, unit, plate, key, stop, y, scale) end
+                    if plate then
+                        if not stack then
+                            -- The same creature ID is used at several posts. Size only
+                            -- the chosen guard's stack from its location this render.
+                            local point = guid and guid == sentinelGUID and sentinelPoint
+                                or ns.Routes.BillboardPosition(id)
+                                or (ns.Signs and ns.Signs.BoardPosition(keys, position))
+                            stack, sampled = newStack(plate, point, offset, scale, screenFixed, sampled)
+                        end
+                        local silent = screen and stopFor(screen, key) ~= nil
+                        painted, visible = pcall(show, unit, plate, key, stop, y, stack, position, silent)
+                    end
                     if painted and visible then
+                        if stack.point then dynamic = true end
                         shown[key] = true
                         reasons[key] = "attached to " .. unit
                     else
@@ -328,17 +566,29 @@ function Plates.Render(active, offset, percent)
     for key in pairs(labels) do
         if not shown[key] then release(key) end
     end
+    if dynamic and not sizeDriver then sizeDriver = CreateFrame("Frame", nil, UIParent) end
+    if sizeDriver then sizeDriver:SetScript("OnUpdate", dynamic and resizeBoards or nil) end
     -- Sample on loss and on each poll while the plate is missing or faded.
     -- A visible plate clipped by the camera is still in range.
     for key, visit in pairs(visits) do
         local stop, reason = stopFor(active, key), reasons[key]
         if not stop then
             visits[key] = nil
-        elseif not shown[key] and visit.closest and (not visit.peak or visit.sample ~= stop)
+        elseif not shown[key] and (not visit.peak or visit.sample ~= stop)
             and (not reason or reason == "plate hidden" or reason == "plate faded") then
-            local yards, source = range(key, stop)
-            if source == visit.source and yards then
-                visit.peak = math.max(visit.peak or yards, yards)
+            if visit.source == "sign" then
+                local yards = displacement(visit, position)
+                -- Don't retain visits to every guard encountered on a long trip.
+                if position and visit.origin and (not yards or yards > ns.Routes.EXIT) then
+                    visits[key] = nil
+                elseif yards then
+                    visit.peak = math.max(visit.peak or 0, yards)
+                end
+            elseif visit.closest then
+                local yards, source = range(key, stop)
+                if source == visit.source and yards then
+                    visit.peak = math.max(visit.peak or yards, yards)
+                end
             end
             visit.sample = stop
         end
@@ -358,23 +608,32 @@ local function option(name)
     return "?"
 end
 
+-- The target can be one of several identical NPCs. Resolve its own plate
+-- when possible, never another guard's attachment with the same ID.
+local function targetToken()
+    local plate = C_NamePlate.GetNamePlateForUnit("target")
+    if accessible(plate) then return plateToken(owner(plate)) end
+end
+
 function Plates.Describe(id, active)
-    local keys = id and boardKeys("target", id)
-    local key = keys and keys[1]
-    local reason = key and reasons[key]
-    -- A sign for every NPC with this ID keeps its reason per nameplate.
-    local prefix = key and key:match("^(sign.-@)")
-    if prefix and not reason then
-        for k, r in pairs(reasons) do
-            if k:sub(1, #prefix) == prefix then reason = r end
+    local keys, guid = boardKeys("target", id)
+    if keys and not guid and C_NamePlate then
+        local ok, unit = pcall(targetToken)
+        if ok and unit and Plates.CreatureID(unit) == id then
+            keys, guid = boardKeys(unit, id)
         end
     end
+    local key = keys and ownerKey(keys[1], guid)
+    local reason = key and reasons[key]
+    local shown = key and labels[key]
     if keys and #keys > 1 then
         local count, attached, hidden = 0
-        for _, k in ipairs(keys) do
+        for _, rawKey in ipairs(keys) do
+            local k = ownerKey(rawKey, guid)
             if labels[k] then
                 count, attached = count + 1, reasons[k]
-            elseif active[k] then
+                shown = labels[k]
+            elseif stopFor(active, k) then
                 hidden = hidden or reasons[k]
             end
         end
@@ -388,8 +647,27 @@ function Plates.Describe(id, active)
         local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, "target")
         if not ok or secret(plate) then reason = "restricted plate"
         elseif not plate then reason = "no target plate"
-        elseif not key then reason = "no board · /doclock sign <stop> adds one"
+        elseif not key then
+            reason = "no board · /doclock sign <stop> adds one"
+            if ns.Signs then
+                for _, sign in ipairs(ns.Signs.List()) do
+                    if sign.npc == id and not sign.all then
+                        reason = guid and "saved sign has a different spawn ID"
+                            or "saved sign needs an individual ID · ID unavailable"
+                        break
+                    end
+                end
+            end
         else reason = "plate found, owner unavailable" end
+    end
+    if shown and reason then
+        local stack = shown.stack
+        if stack and stack.depth then
+            reason = reason .. string.format(" · world size %.2f yd · depth ~%.1f yd",
+                ns.WorldCamera.BOARD_YARDS*stack.multiplier, stack.depth)
+        else
+            reason = reason .. (stack and " · screen size fallback" or " · screen size")
+        end
     end
     return string.format("%s · NPC plates %s · always show %s", reason or "target a shipmaster",
         option("nameplateShowFriendlyNpcs"), option("nameplateShowAll"))

@@ -15,9 +15,15 @@ local attendants = {
     [260359] = { "boat-tanaris-powderfuse", "b" },     -- Sadi, Powderfuse Port
     [276318] = { "boat-stormwind-auberdine", "a" },   -- Idrieth Mossgrove, Stormwind Harbor
     [276316] = { "boat-southshore-auberdine", "a" },  -- Raul Sweete, Southshore
+    [12657] = { "boat-menethil-southshore", "a" },    -- Don Pompa, Menethil Harbor
+    [12658] = { "boat-menethil-theramore", "a" },     -- Adam Lind, Menethil Harbor
+    [12716] = { "boat-menethil-theramore", "b" },     -- Decedra Willham, Theramore
     [256306] = { "airship-zephras-dalaran", "b" },    -- Arcanist Laurain, Dalaran
     [275269] = { "airship-zephras-dalaran", "a" },    -- High Order Dockmaster, Zephras Isle
+    [275270] = { "airship-zephras-mulgore", "a" },    -- Windshapers Dockmaster, Zephras Isle
+    [262502] = { "airship-zephras-mulgore", "b" },    -- Brix Xizzix, Skywatcher Plateau
     [12656] = { "boat-stormwind-auberdine", "b" },    -- Thamarian, Auberdine (three piers)
+    [10118] = { "boat-auberdine-ruttheran", "b" },    -- Nessa Shadowsong, Rut'theran Village
     [9564]  = { "zeppelin-orgrimmar-undercity", "a" }, -- Frezza, Orgrimmar
     [9566]  = { "zeppelin-orgrimmar-undercity", "b" }, -- Zapetta, Undercity
     [12136] = { "zeppelin-orgrimmar-gromgol", "a" },   -- Snurk Bucksquick, Orgrimmar
@@ -41,6 +47,16 @@ Routes.Auberdine = {
 local piers = Routes.Auberdine
 boards[12656] = { piers.south, piers.west, piers.north } -- bottom to top
 
+-- Darkshore NPC 6086. North and south are the QuestieDB pair midpoints.
+-- West is a player reading beside the Stormwind ship's guard, 17 Dec 2026.
+-- The separate junction Sentinel is about 91 yards inland from that guard.
+Routes.SentinelPosts = {
+    north = { x = 6575.31, y = 769.69, map = 1 },
+    south = { x = 6430.78, y = 815.54, map = 1 },
+    west  = { x = 6535.00, y = 916.40, map = 1 },
+    junction = { x = 6510.25, y = 829.29, map = 1 },
+}
+
 function Routes.BoardKeys(creatureID)
     return boards[creatureID]
 end
@@ -50,25 +66,49 @@ function Routes.Attendant(creatureID)
     if stop then return stop[1], stop[2] end
 end
 
--- The opening and the volume use the same distance to the attendant.
--- Several attendants stand away from the route reference point (QuestieDB
--- Forever spawn locations). Keep vessel and route measurements unchanged.
-local positions = {
-    [Routes.ByCreature[9559]]   = { map = 0, x = -14289.18, y = 556.60 },
-    [Routes.ByCreature[9558]]   = { map = 1, x = -996.09,   y = -3815.80 },
-    [Routes.ByCreature[260359]] = { map = 0, x = -8213.64,  y = -5759.06 },
-    [Routes.ByCreature[276318]] = { map = 0, x = -8625.16,  y = 1271.52, approach = true },
-    [Routes.ByCreature[276316]] = { map = 0, x = -1062.19,  y = -555.41, approach = true },
+-- The camera needs the actual attendant, even where a pier position is
+-- good enough for volume and approach detection.
+local spawns = {
+    [9559]   = { map = 0, x = -14289.18, y = 556.60 },
+    [9558]   = { map = 1, x = -996.09,   y = -3815.80 },
+    [260359] = { map = 0, x = -8213.64,  y = -5759.06 },
+    [276318] = { map = 0, x = -8625.16,  y = 1271.52, approach = true },
+    [276316] = { map = 0, x = -1062.19,  y = -555.41, approach = true },
+    [12657]  = { map = 0, x = -3720.63,  y = -596.35, approach = true },
+    [12658]  = { map = 0, x = -3906.40,  y = -609.17, approach = true },
+    [12716]  = { map = 1, x = -4003.48,  y = -4717.20, approach = true },
+    [12656]  = { map = 1, x = 6494.53,   y = 801.78, approach = true },
+    [10118]  = { map = 1, x = 8694.07,   y = 950.01, approach = true },
     -- Approximate NPC positions from QuestieDB and the dock map bounds.
-    [Routes.ByCreature[256306]] = { map = 0, x = 529.1, y = 419.1 },
-    [Routes.ByCreature[275269]] = { map = 2991, x = 1869.4, y = 576.7 },
+    [256306] = { map = 0, x = 529.1, y = 419.1 },
+    [275269] = { map = 2991, x = 1869.4, y = 576.7 },
+    [275270] = { map = 2991, x = 1974.3, y = 1001.6 },
+    [262502] = { map = 1, x = -785.3, y = 369.3 },
 }
-local thamarian = { map = 1, x = 6494.53, y = 801.78, approach = true }
-for _, k in ipairs(boards[12656]) do positions[k] = thamarian end
+
+function Routes.AttendantPosition(creatureID)
+    if issecretvalue and issecretvalue(creatureID) then return end
+    return spawns[creatureID]
+end
+
+local positions = {}
+for id, point in pairs(spawns) do
+    for _, k in ipairs(boards[id]) do positions[k] = point end
+end
 
 -- Keep the normal pier radius for boarding. Also check distant attendants
--- on the approach from town, up to 151 yards from the ship in Auberdine.
+-- on the approach from town. Nessa stands about 177 yards from the ship.
 Routes.ENTER, Routes.EXIT = 100, 115
+-- Early screen boards by departure stop. An attendant provides a second
+-- approach point for the screen countdown alongside the pier.
+local screenRanges = {
+    [Routes.ByCreature[276316]] = { enter = 115, attendant = true }, -- Southshore to Auberdine
+    [Routes.ByCreature[12657]] = { enter = Routes.ENTER * 1.85, attendant = true }, -- Menethil to Southshore
+    [Routes.ByCreature[12658]] = { enter = 220 }, -- Menethil to Theramore
+    [Routes.ByCreature[9566]] = { enter = 160 }, -- Undercity to Orgrimmar
+    [Routes.ByCreature[3150]] = { enter = 160 }, -- Undercity to Grom'gol
+}
+local screenBuffer = Routes.EXIT - Routes.ENTER
 Routes.SEARCH = Routes.EXIT
 local offsets = {}
 for _, path in pairs(ns.Paths) do
@@ -80,7 +120,19 @@ for _, path in pairs(ns.Paths) do
             offsets[k] = math.ceil(math.sqrt((pier.x - npc.x)^2 + (pier.y - npc.y)^2))
             Routes.SEARCH = math.max(Routes.SEARCH, Routes.EXIT + offsets[k])
         end
+        local range = screenRanges[k]
+        if range then
+            local extra = range.attendant and offsets[k] or 0
+            Routes.SEARCH = math.max(Routes.SEARCH, range.enter + screenBuffer + extra)
+        end
     end
+end
+
+-- Use the host creature for the whole stack, including custom rows. At
+-- Steamwheedle and the zeppelin towers the stop's x/y already match the
+-- attendant's spawn. dockX/dockY there are the vessel, not the attendant.
+function Routes.BillboardPosition(creatureID)
+    return positions[Routes.ByCreature[creatureID]]
 end
 
 local function coordinate(value)
@@ -88,16 +140,54 @@ local function coordinate(value)
         and math.abs(value) < math.huge
 end
 
-function Routes.PlayerPosition()
+local function unitPosition(unit)
     if not UnitPosition then return end
-    local ok, x, y, _, map = pcall(UnitPosition, "player")
+    local ok, x, y, _, map = pcall(UnitPosition, unit)
     if ok and coordinate(x) and coordinate(y) and coordinate(map) then return x, y, map end
 end
 
-function Routes.AttendantDistance(k)
+function Routes.PlayerPosition()
+    return unitPosition("player")
+end
+
+-- Non-party NPC positions are usually unavailable on Forever. A missing
+-- or restricted reading is never interpreted as the player's coordinates.
+function Routes.SentinelPosition(unit)
+    local x, y, map = unitPosition(unit)
+    if x then return { x = x, y = y, map = map, source = "npc" } end
+end
+
+function Routes.ValidPosition(point)
+    return type(point) == "table" and coordinate(point.map) and point.map >= 0
+        and coordinate(point.x) and coordinate(point.y)
+end
+
+function Routes.NearPost(point, post, radius)
+    if not post or not Routes.ValidPosition(point) or point.map ~= post.map then return false end
+    return (point.x - post.x)^2 + (point.y - post.y)^2 <= radius^2
+end
+
+-- The junction guard shares the pier guards' creature ID. Include that
+-- post in the comparison even when nobody has bound a west board.
+local postOrder = { "junction", "west", "north", "south" }
+function Routes.ClosestSentinelPost(point, skipJunction)
+    if not point or point.map ~= 1 then return end
+    local nearest, best
+    for i = skipJunction and 2 or 1, #postOrder do
+        local pier = postOrder[i]
+        local post = Routes.SentinelPosts[pier]
+        local d2 = (point.x - post.x)^2 + (point.y - post.y)^2
+        if d2 <= Routes.EXIT^2 and (not best or d2 < best) then
+            nearest, best = pier, d2
+        end
+    end
+    return nearest, best
+end
+
+function Routes.AttendantDistance(k, x, y, map)
     local point = positions[k]
     if not point then return end
-    local x, y, map = Routes.PlayerPosition()
+    if not map then x, y, map = Routes.PlayerPosition() end
     if map == point.map then
         local yards = math.sqrt((x - point.x)^2 + (y - point.y)^2)
         if yards < math.huge then return yards end
@@ -114,12 +204,13 @@ function Routes.Index(services)
     local index = {}
     for _, service in ipairs(services) do
         if type(service) == "table" and (service.kind == "boat" or service.kind == "zeppelin"
-            or (service.kind == "airship" and service.id == "airship-zephras-dalaran"))
+            or (service.kind == "airship" and (service.id == "airship-zephras-dalaran"
+                or service.id == "airship-zephras-mulgore")))
             and populated(service.id) and populated(service.from) and populated(service.to) then
             index[key(service.id, "a")] = { kind = service.kind, destination = service.to }
             if service.oneWay == false then
                 -- Voyager names the island stop after Valanaar Skydocks.
-                local from = service.id == "airship-zephras-dalaran" and "Zephras Isle" or service.from
+                local from = service.kind == "airship" and "Zephras Isle" or service.from
                 index[key(service.id, "b")] = { kind = service.kind, destination = from }
             end
         end
@@ -127,30 +218,73 @@ function Routes.Index(services)
     return index
 end
 
-local function inRange(k, yards, limit)
+local function inRange(k, yards, limit, requirePosition)
     if yards <= limit then return true end
     if offsets[k] and yards <= limit + offsets[k] then
         local distance = Routes.AttendantDistance(k)
-        -- Voyager can still locate the pier when player coordinates are
-        -- restricted. A matching visible plate is required in either case.
-        return not distance or distance <= limit
+        -- Only the normal dock check allows an approximate attendant
+        -- range when Voyager knows the pier but WoW hides our position.
+        if not distance then return not requirePosition end
+        return distance <= limit
     end
     return false
 end
 
-function Routes.Nearby(index, rows, previous)
-    local active = {}
-    for _, row in ipairs(rows) do
+-- Both readers use the same timing row as the player approaches the pier.
+-- An early screen appearance must not count as entering nameplate range.
+local function addNearby(active, previous, k, stop, id, side, yards)
+    local prior = previous[k]
+    local limit = prior and not prior.screenOnly and Routes.EXIT or Routes.ENTER
+    local atDock = inRange(k, yards, limit)
+    if not atDock then
+        local range = screenRanges[k]
+        if not range then return end
+        local radius = range.enter + (prior and screenBuffer or 0)
+        if yards > radius and not (range.attendant and inRange(k, yards, radius, true)) then return end
+    end
+    active[k] = { id = id, side = side, destination = stop.destination,
+        distanceYards = yards, screenOnly = not atDock }
+end
+
+function Routes.PlayerFaction()
+    if not UnitFactionGroup then return end
+    local ok, faction = pcall(UnitFactionGroup, "player")
+    if not ok or (issecretvalue and issecretvalue(faction)) then return end
+    if faction == "Alliance" or faction == "Horde" then return faction end
+end
+
+function Routes.Nearby(index, rows, previous, x, y, map)
+    local active, supplied = {}, {}
+    for _, row in ipairs(rows or {}) do
         -- Voyager 1.0.3 marks an active ride cyan. Its distance may then refer
         -- to the far pier, while its side still describes the origin.
+        if type(row) == "table" and populated(row.id) then supplied[row.id] = true end
         if type(row) == "table" and row.statusColor ~= "cyan" and populated(row.id)
             and (row.side == "a" or row.side == "b") then
             local k = key(row.id, row.side)
             local stop, yards = index[k], row.distanceYards
-            if stop and row.kind == stop.kind and type(yards) == "number"
-                and yards >= 0 and inRange(k, yards, previous[k] and Routes.EXIT or Routes.ENTER) then
-                active[k] = { id = row.id, side = row.side, destination = stop.destination,
-                    distanceYards = yards }
+            if stop and row.kind == stop.kind and type(yards) == "number" and yards >= 0 then
+                addNearby(active, previous, k, stop, row.id, row.side, yards)
+            end
+        end
+    end
+    -- Standalone scans every stop. Voyager's local list omits the other
+    -- faction, so only fill in missing services it advertises in its index.
+    -- An explicit row (including a ride or an out-of-range pier) always wins.
+    if not map then x, y, map = Routes.PlayerPosition() end
+    if not map then return active end
+    local mine = rows and Routes.PlayerFaction()
+    for _, path in pairs(ns.Paths) do
+        if not rows or (path.faction and path.faction ~= mine) then
+            for _, pier in ipairs(path.stops) do
+                if pier.map == map and not supplied[pier.id] then
+                    local k = key(pier.id, pier.side)
+                    local center = path.kind == "airship" and positions[k] or pier
+                    local d2 = (x - center.x)^2 + (y - center.y)^2
+                    if index[k] and d2 <= Routes.SEARCH^2 then
+                        addNearby(active, previous, k, index[k], pier.id, pier.side, math.sqrt(d2))
+                    end
+                end
             end
         end
     end

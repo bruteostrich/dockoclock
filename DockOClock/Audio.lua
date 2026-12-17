@@ -84,7 +84,7 @@ end
 
 function Audio.Play(label, kind, seconds)
     local clip = clips[kind]
-    if not clip or not label or mode == "off" or volumeSteps == 10
+    if not clip or not label or label.silent or mode == "off" or volumeSteps == 10
         or not PlaySoundFile or not GetTime then return false end
     if kind == "tick" and mode ~= "all" then return false end
     local now = GetTime()

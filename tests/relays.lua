@@ -64,13 +64,13 @@ assert(outbox.YELL[2].text:match("^~RS|ttl=3|d=241:121:%d+:%x+$"),
     "second departure must update the pending ride without restarting its cooldown")
 assert(#outbox.GUILD == 2, "second departure duplicated an already sent sighting")
 
--- One channel can have a requested reply (zero hops), nine relays
+-- One channel can have a requested reply (zero hops), ten relays
 -- (two hops), and a new local calibration (three hops) waiting at once.
 sync, ledger = client()
 assert(ledger.Observe("path-303", 30000))
 sync.Receive("VYF1", "~RR|v=1.0.3|m=800|h=000000", "YELL", "Asker")
 local expected = { ["303"] = 0, ["241"] = 3 }
-for _, code in ipairs({ "11167", "11391", "11398", "11616", "285", "292", "293", "301", "302" }) do
+for _, code in ipairs({ "11167", "11391", "11398", "11457", "11616", "285", "292", "293", "301", "302" }) do
     expected[code] = 2
     assert(sync.Receive("VYF1", "~RS|ttl=0|d=" .. code .. ":60:1:abcd", "GUILD", "Member" .. code))
 end

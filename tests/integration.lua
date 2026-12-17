@@ -90,8 +90,11 @@ function CreateFrame(_, _, parent)
     function frame:SetScale(scale) self.scale = scale end
     function frame:SetParent(p) self.parent = p end
     function frame:ClearAllPoints() self.anchor = nil end
-    function frame:SetPoint(_, anchor, _, _, y)
-        assert(anchor ~= UIParent, "screen-anchored panel created")
+    function frame:SetPoint(point, anchor, relative, x, y)
+        if anchor == UIParent then
+            assert(self.parent == UIParent and point == "TOP" and relative == "TOP" and y < 0)
+            self.screen, self.x = true, x
+        end
         self.anchor, self.offset = anchor, y
     end
     function frame:GetRect() return 100, self.parent.y or 200, self.width, self.height end
@@ -173,10 +176,11 @@ local function login(api)
     VoyagerForeverAPI = api
     frames, messages, timer, clock, driver = {}, {}, nil, 0, nil
     callbacks = {}
-    observe(loadAddon().Display)
+    local addon = loadAddon()
+    observe(addon.Display)
     fire("PLAYER_LOGIN")
     fire("PLAYER_ENTERING_WORLD")
-    return assert(SlashCmdList.DOCKOCLOCK)
+    return assert(SlashCmdList.DOCKOCLOCK), addon
 end
 
 -- With neither Voyager nor messaging available, keep sampling silently.
@@ -225,20 +229,28 @@ assert(DockOClockDB.sound == "all" and DockOClockDB.tick == true)
 
 -- The billboard starts with no estimate. A real VYF1 event reaches the
 -- clock on the next tick. A single public report can't turn it green.
-local sent = {}
+local sent, prefixes = {}, {}
 local x, y, map = -14298.1, 539.4, 0
 function UnitPosition() return x, y, 0, map end
 function GetUnitSpeed() return 0 end
 function UnitFullName() return "Pilot", "Harbor" end
 function IsInGuild() return true end
 C_ChatInfo = {
-    RegisterAddonMessagePrefix = function(prefix) assert(prefix == "VYF1"); return 0 end,
+    RegisterAddonMessagePrefix = function(prefix)
+        assert(prefix == "VYF1" or prefix == "NauticSync")
+        prefixes[prefix] = true
+        return 0
+    end,
     SendAddonMessage = function(prefix, packet, channel)
         assert(prefix == "VYF1")
         sent[channel] = packet
         return 0
     end,
 }
+-- Exercise plate-only operation for the following animation, audio and
+-- sign tests. Both defaults and the transitions are tested below.
+assert(DockOClockDB.showDockmasters and DockOClockDB.showDockBoard)
+command("screen off")
 DockOClockDB.fallback = true
 command = login(nil)
 assert(driver.events.CHAT_MSG_ADDON and sent.GUILD:find("~RR|", 1, true))
@@ -344,19 +356,21 @@ C_CVar = {
     SetCVar = function() error("Dock O'Clock must leave nameplate preferences untouched") end,
 }
 rows = { { id = boat, side = "a", kind = "boat", distanceYards = 95 } }
+prefixes = {}
 command = login(api)
-assert(not driver.events.CHAT_MSG_ADDON and not next(sent), "Voyager should own messaging when installed")
+assert(not prefixes.VYF1 and not driver.events.BN_CHAT_MSG_ADDON and not next(sent),
+    "Voyager should own VYF1 messaging when installed")
 assert(calls == 1 and #messages == 0)
 local waiting, boarding = "Arrives in 1:24", "Board now · Leaves in 0:38"
 -- Already inside the dock radius, but not yet close enough for WoW to
--- expose Grizzlowe's plate. Neither legacy command can enable a list.
+-- expose Grizzlowe's plate. The screen board is disabled.
 command("debug")
 assert(messages[1]:find("no target plate", 1, true))
-for _, arg in ipairs({ "on", "off" }) do
+for _, arg in ipairs({ "bad", "off" }) do
     local before = #messages
     command("fallback " .. arg)
     assert(DockOClockDB.fallback == nil and #messages == before + 1)
-    assert(messages[#messages]:lower():find("billboard", 1, true))
+    assert(messages[#messages]:lower():find("screen board off", 1, true))
 end
 assert(#frames == 1)
 rows[1].distanceYards = 15
@@ -762,7 +776,7 @@ checkOpening(2)
 
 -- Stormwind Harbor's attendant serves the Auberdine boat on side a.
 -- Approach from the city, 30 yards from Idrieth but over 100 from the ship.
-DockOClockDB, DockOClockSightings = { sound = "off" }, {}
+DockOClockDB, DockOClockSightings = { sound = "off", showDockBoard = false }, {}
 plates, guids = {}, {}
 function UnitFactionGroup() return "Alliance" end
 function GetServerTime() return 1797350400 + math.floor(clock) end
@@ -821,6 +835,12 @@ command("billboard 75")
 local bottomScale = label(southPier)
 assert(bottomScale.scale == .75 and bottomScale.offset * bottomScale.scale == DockOClockDB.offset)
 assert((label(west).offset - bottomScale.offset) * .75 == 79 * .75)
+assert(DockOClockDB.billboardScreen == false)
+command("billboard screen")
+assert(DockOClockDB.billboardScreen and messages[#messages]:find("fixed screen size", 1, true))
+command("billboard world")
+assert(not DockOClockDB.billboardScreen and messages[#messages]:find("3.45 yd wide", 1, true))
+assert(DockOClockDB.billboardScale == 75)
 command("station 125")
 assert(DockOClockDB.stationScale == 125 and label(west).scale == .75)
 command("billboard 100")
@@ -852,6 +872,7 @@ assert(#played == sounds and not label(west).onUpdate and not label(southPier).o
 -- Each Voyager query must use the correct service and boarding side.
 -- Only the west pier needs its saved time when Voyager returns a placeholder.
 local circuit, tree = "boat-auberdine-menethil", "boat-auberdine-ruttheran"
+local towerServices, towerArrival = api.GetAllServices, api.GetNextArrival
 function api:GetAllServices()
     return {
         { id = harbor, kind = "boat", from = west, to = "Auberdine", oneWay = false },
@@ -886,6 +907,7 @@ do
     DockOClockDB.sentinels = { west = guids[two] }
     command = login(api)
     assert(DockOClockDB.sentinels == nil and #DockOClockDB.signs == 1 and DockOClockDB.signs[1].guid == guids[two])
+    assert(DockOClockDB.signs[1].pier == "west", "migrated pick lost its pier")
     check(west, "Arrives in 2:31", second)
     checkBillboards(1)
     guids.target = guids[two]
@@ -903,8 +925,7 @@ do
     check(southPier, boarding, third)
     guids.target = secret
     command("bind west")
-    guids.target = "Creature-0-1-2-3-9559-AB"
-    command("bind west")
+    guids.target = guids[one]
     command("bind unknown")
     check(west, "Arrives in 2:31", second)
     local original = guids[two]
@@ -931,6 +952,48 @@ do
     checkBillboards(3)
     check(west, "Arrives in 2:31", overview)
     assert(#DockOClockDB.signs == 0)
+
+    -- A custom sign can serve the same departure as a pier pick. Moving
+    -- the pick to another creature ID leaves that custom sign alone.
+    plates[fourth], guids[fourth] = nil, nil
+    fire("NAME_PLATE_UNIT_REMOVED", fourth)
+    guids.target = guids[two]
+    command("sign stormwind harbor")
+    guids.target = guids[one]
+    command("bind west")
+    checkBillboards(2)
+    local other = attach(fourth, 6740)
+    fire("NAME_PLATE_UNIT_ADDED", fourth)
+    guids.target = guids[fourth]
+    command("bind west")
+    checkBillboards(2)
+    local byPlate = {}
+    for _, frame in ipairs(frames) do
+        if frame.shown and frame.destination then byPlate[frame.parent] = frame.destination end
+    end
+    assert(byPlate[second] == west and byPlate[other] == west)
+    local addon
+    command, addon = login(api)
+    guids.target = guids[two]
+    for _, invalid in ipairs({ "unbind", "unbind nowhere", "unbind 1", "unsign west", "unsign typo" }) do
+        command(invalid)
+        assert(#DockOClockDB.signs == 2, "invalid command removed a sign: " .. invalid)
+    end
+    command("unbind west")
+    checkBillboards(1)
+    check(west, "Arrives in 2:31", second)
+    assert(#DockOClockDB.signs == 1 and not DockOClockDB.signs[1].pier)
+    command("signs clear")
+
+    -- The Settings arrow turns the pier pick into a different departure.
+    -- Unbinding the old pier must leave that edited sign intact.
+    command("bind west")
+    local edited = addon.Signs.Step(1, 1)
+    addon.SignsChanged()
+    command("unbind west")
+    assert(DockOClockDB.signs[1] == edited and not edited.pier, "unbind removed a repurposed sign")
+    checkBillboards(1)
+    command("signs clear")
 end
 
 -- Raul's Southshore sign shares the Auberdine circuit observation.
@@ -944,6 +1007,59 @@ guids.target = guids[one]
 command("debug")
 assert(messages[#messages]:find("boat-southshore-auberdine · side a", 1, true))
 
+-- Decedra stands up the Theramore pier. Her sign follows her plate even
+-- on the town approach where the ship itself is over 100 yards away.
+do
+    plates, guids = {}, {}
+    x, y, map = -4003.48, -4717.20 + 90, 1
+    local doclock, client = login(nil)
+    assert(client.Ledger.Observe("path-292", GetServerTime() * 1000.0 - 246995))
+    tick(1)
+    checkBillboards(0)
+    local decedra = attach(one, 12716)
+    fire("NAME_PLATE_UNIT_ADDED", one)
+    checkBillboards(1)
+    check("Menethil Harbor", "Board now · Leaves in 0:30", decedra)
+    guids.target = guids[one]
+    doclock("debug")
+    assert(messages[#messages]:find("boat-menethil-theramore · side b", 1, true))
+    fire("NAME_PLATE_UNIT_REMOVED", one)
+    checkBillboards(0)
+
+    -- Both Menethil plates are available. Follow only the nearby pier.
+    -- Adam shares Decedra's clock, Don uses the separate Southshore circuit.
+    plates, guids = {}, {}
+    local adam, don = attach(one, 12658), attach(two, 12657)
+    x, y, map = -3906.40, -609.17, 0
+    tick(1)
+    checkBillboards(1)
+    check("Theramore", "Arrives in 2:15", adam)
+    x, y = -3720.63, -596.35
+    assert(client.Ledger.Observe("path-11167", GetServerTime() * 1000.0 - 62554))
+    tick(1)
+    checkBillboards(1)
+    check("Southshore", "Board now · Leaves in 0:40", don)
+end
+
+-- Nessa is in the village, well outside the ship's activation radius.
+do
+    plates, guids = {}, {}
+    x, y, map = 8694.07, 950.01, 1
+    local doclock, client = login(nil)
+    assert(client.Ledger.Observe("path-293", GetServerTime() * 1000.0 - 70875))
+    tick(1)
+    checkBillboards(0)
+    local nessa = attach(one, 10118)
+    fire("NAME_PLATE_UNIT_ADDED", one)
+    checkBillboards(1)
+    check("Auberdine", "Board now · Leaves in 0:30", nessa)
+    guids.target = guids[one]
+    doclock("debug")
+    assert(messages[#messages]:find("boat-auberdine-ruttheran · side b", 1, true))
+    fire("NAME_PLATE_UNIT_REMOVED", one)
+    checkBillboards(0)
+end
+
 -- A sign can go over any NPC, anywhere, for any stop. Away from the dock
 -- it uses the saved route timing, like the station board.
 do
@@ -954,7 +1070,8 @@ do
     local twin = attach("nameplate3", 68)
     guids.nameplate3 = guids[two] .. "b"
     x, y, map = -8800, 640, 0
-    command = login(nil)
+    local signAddon
+    command, signAddon = login(nil)
     checkBillboards(0)
     guids.target = nil
     command("sign ratchet")
@@ -968,18 +1085,50 @@ do
     assert(messages[#messages]:find("Several stops", 1, true))
     command("sign ratchet")
     assert(messages[#messages]:find("Sign added", 1, true))
+    local saved = DockOClockDB.signs[1]
+    assert(saved.anchor.source == "player" and saved.anchor.map == 0 and saved.anchor.x == x)
+    assert(messages[#messages]:find("Saved your position", 1, true))
+    local lookup = signAddon.WorldLandmarks.NearestSpawn
+    signAddon.WorldLandmarks.NearestSpawn = function(id, player)
+        if id == 6740 and player.x == x and player.y == y and player.map == map then
+            return { x=x+3, y=y-4, map=map, source="questie" }
+        end
+    end
     command("sign ratchet")
     assert(messages[#messages]:find("already shows", 1, true))
+    assert(messages[#messages]:find("QuestieDB", 1, true))
+    assert(#DockOClockDB.signs == 1 and saved.anchor.source == "questie" and saved.anchor.y == y-4)
+    signAddon.WorldLandmarks.NearestSpawn = lookup
     tick(1)
     checkBillboards(1)
     assert(label("Ratchet").parent == innkeeper)
-    -- "only" limits the sign to the targeted guard, not its twin.
+    -- Default scope is a single spawn. The old "only" spelling still works.
     guids.target = guids[two]
     command("sign undercity")
     assert(messages[#messages]:find("Several stops", 1, true))
-    command("sign orgrimmar to undercity only")
+    command("sign orgrimmar to undercity")
     tick(1)
     checkBillboards(2)
+    assert(label("Undercity").parent == guard)
+    assert(DockOClockDB.signs[2].guid == guids[two] and not DockOClockDB.signs[2].all)
+    command("sign orgrimmar to undercity only")
+    assert(#DockOClockDB.signs == 2, "only must not create a duplicate")
+    guids.target = guids.nameplate3
+    plates.target = twin
+    local before = #messages
+    command("debug")
+    assert(#messages == before + 1, "twin's diagnostics included another guard's sign")
+    assert(messages[#messages]:find("different spawn ID", 1, true))
+    plates.target = nil
+    command("unsign")
+    assert(#DockOClockDB.signs == 2, "twin removed the selected guard's sign")
+    local original = guids[two]
+    guids[two] = original .. "new"
+    tick(1)
+    checkBillboards(1)
+    assert(not label("Undercity"), "respawn inherited a targeted sign")
+    guids[two] = original
+    tick(1)
     assert(label("Undercity").parent == guard)
     -- A second sign on the same NPC stacks above the first.
     guids.target = guids[one]
@@ -1002,20 +1151,137 @@ do
     command("unsign")
     assert(messages[#messages]:find("Removed 2 signs", 1, true))
     checkBillboards(0)
+    -- Even with the creature ID, a restricted GUID cannot silently widen
+    -- the scope. Explicit "all" provides one board per matching nameplate.
+    local function guardID(unit)
+        if unit == "target" then return 68 end
+    end
+    UnitCreatureID = guardID
+    guids.target = guids[one] -- Nameplate is being reused, the IDs disagree.
+    command("sign ratchet")
+    assert(#DockOClockDB.signs == 0)
+    guids.target = secret
+    command("sign ratchet")
+    command("sign ratchet only")
+    assert(#DockOClockDB.signs == 0)
+    checkBillboards(0)
+    command("sign ratchet all")
+    UnitCreatureID = nil
+    assert(#DockOClockDB.signs == 1 and DockOClockDB.signs[1].all == true)
+    command = login(nil)
+    tick(1)
+    local function checkTwins()
+        checkBillboards(2)
+        local matched = {}
+        for _, frame in ipairs(frames) do
+            if frame.shown and frame.destination then matched[frame.parent] = frame.destination end
+        end
+        assert(matched[guard] == "Ratchet" and matched[twin] == "Ratchet")
+    end
+    checkTwins()
+    for _, unit in ipairs({ two, "nameplate3" }) do
+        guids.target = guids[unit]
+        plates.target = unit == two and guard or nil -- GUID alone identifies the twin.
+        command("debug")
+        assert(messages[#messages]:find("attached to " .. unit, 1, true), "debug identified the wrong guard")
+    end
+    guids.target = secret
+    UnitCreatureID = guardID
+    command("debug")
+    assert(messages[#messages]:find("NPC 68 ", 1, true))
+    assert(not messages[#messages]:find("attached to nameplate", 1, true), "debug guessed a guard")
+    UnitCreatureID = nil
+    guids.target = guids.nameplate3
+    command("unsign")
+    checkBillboards(0)
+
+    -- Overlapping scopes share a single board per guard. Removing the
+    -- broader sign restores the original one-guard coverage.
     guids.target = guids[two]
     command("sign ratchet")
-    tick(1)
-    checkBillboards(2)
-    assert(twin)
+    command("sign ratchet all")
+    checkTwins()
+    guids.target = guids.nameplate3
+    command("unsign")
+    checkBillboards(1)
+    assert(label("Ratchet").parent == guard)
+    command("signs clear")
+
+    -- On upgrade remove only the ambiguous old entries. A valid "only"
+    -- sign and an explicit "all" survive. Warn once with the dropped count.
+    guids.target = guids[one]
+    command("sign ratchet only")
+    assert(DockOClockDB.signs[1].guid == guids[one])
+    guids.target = guids[two]
+    command("sign orgrimmar to undercity all")
+    for i = 1, 2 do
+        table.insert(DockOClockDB.signs, { npc = 68, stop = "boat-bootybay-ratchet:a" })
+    end
+    command = login(nil)
+    local notice = table.concat(messages, " "):lower()
+    assert(notice:find("removed") and notice:find("sign") and notice:find("2"), "missing legacy sign notice")
+    assert(#DockOClockDB.signs == 2)
+    checkBillboards(3)
+    assert(label("Ratchet").parent == innkeeper)
+    command = login(nil)
+    assert(#messages == 0 and #DockOClockDB.signs == 2, "sign migration repeated")
+    checkBillboards(3)
     command("signs clear")
     checkBillboards(0)
     assert(#DockOClockDB.signs == 0)
 end
 
+-- A city sign has no mapped dockmaster position. Camera turns can change
+-- the nameplate token, while a real walk away can reuse the same token.
+for _, suffix in ipairs({ "", " all" }) do
+    DockOClockDB, DockOClockSightings = { sound = "board", sync = false }, {}
+    played, stopped, plates, guids = {}, {}, {}, {}
+    x, y, map = -8800, 640, 0
+    attach(one, 68)
+    command = login(nil)
+    guids.target = guids[one]
+    command("sign ratchet" .. suffix)
+    assert(label("Ratchet").onUpdate)
+    checkOpening(1)
+
+    local function hideForFourSeconds(unit, yards, otherGUID)
+        plates[unit], guids[unit] = nil, nil
+        fire("NAME_PLATE_UNIT_REMOVED", unit)
+        x = x + yards
+        for i = 1, 4 do tick(1) end
+        checkBillboards(0)
+        x = x - yards
+        local returned = attach(two, 68)
+        guids[two] = otherGUID or guids.target
+        fire("NAME_PLATE_UNIT_ADDED", two)
+        return check("Ratchet", "Waiting for timing", returned)
+    end
+    assert(not hideForFourSeconds(one, 0).onUpdate, "stationary turn replayed a city sign" .. suffix)
+    checkOpening(1)
+    local originalPosition = UnitPosition
+    UnitPosition = nil
+    assert(not hideForFourSeconds(two, 0).onUpdate, "missing coordinates triggered a roll")
+    UnitPosition = originalPosition
+    tick(1)
+    checkOpening(1)
+    assert(hideForFourSeconds(two, 65).onUpdate, "walk back did not replay a city sign" .. suffix)
+    checkOpening(2)
+    if suffix == " all" then
+        assert(hideForFourSeconds(two, 0, guids.target .. "b").onUpdate, "second guard inherited the first visit")
+        checkOpening(3)
+    else
+        for i = 1, 4 do tick(1) end
+        command("sign ratchet all")
+        checkBillboards(1)
+        assert(not label("Ratchet").onUpdate, "adding another scope rolled the same departure again")
+        checkOpening(2)
+    end
+end
+
 -- An announcement is a fresh local observation. Ignore chat, dialogue,
 -- duplicates, the Horde caller and any announcement from a distant dock.
 do
-    DockOClockDB, DockOClockSightings = {sync = false}, {}
+    DockOClockDB, DockOClockSightings = {sync = false, showDockBoard = false}, {}
     plates, guids = {}, {}
     local laurain = attach(one, 256306)
     local master = attach(two, 275269)
@@ -1048,4 +1314,673 @@ do
     fire("CHAT_MSG_MONSTER_SAY", other, "High Order Dockmaster")
     tick(1)
     check("Dalaran", "Board now · Leaves in 1:00", master)
+end
+
+-- The Horde skycutter has its own island dock, clock and caller. Brix
+-- greets riders in Mulgore but is not a confirmed arrival announcer.
+do
+    DockOClockDB, DockOClockSightings = {sync = false, showDockBoard = false}, {}
+    plates, guids = {}, {}
+    local windshapers = attach(one, 275270)
+    local brix = attach(two, 262502)
+    attach("nameplate3", 275269) -- The other island dockmaster.
+    local source = "Windshapers Dockmaster"
+    local line = "The Skycutter bound for Mulgore has just arrived. All aboard!"
+    x, y, map = 1974.3, 1001.6, 2991
+    function UnitFactionGroup() return "Alliance" end
+    command = login(nil)
+    checkBillboards(1)
+    check("Mulgore", "Waiting for timing", windshapers)
+    assert(not DockOClockDB.boardHostile)
+    x, y, map = -785.3, 369.3, 1
+    fire("PLAYER_ENTERING_WORLD")
+    checkBillboards(1)
+    check("Zephras Isle", "Waiting for timing", brix)
+    assert(not DockOClockDB.boardHostile)
+    x, y, map = 1974.3, 1001.6, 2991
+    function UnitFactionGroup() return "Horde" end
+    command = login(nil)
+    checkBillboards(1)
+    check("Mulgore", "Waiting for timing", windshapers)
+    guids.target = guids[one]
+    command("debug")
+    assert(messages[#messages]:find("airship-zephras-mulgore · side a", 1, true))
+    local saved = DockOClockSightings.Harbor
+    fire("CHAT_MSG_SAY", line, source)
+    fire("CHAT_MSG_MONSTER_YELL", line, "High Order Dockmaster")
+    fire("CHAT_MSG_MONSTER_YELL", "The Skycutter bound for Dalaran City has just arrived.", source)
+    fire("CHAT_MSG_MONSTER_YELL", "The Skycutter bound for Mulgore is on the way.", source)
+    fire("CHAT_MSG_MONSTER_YELL", secret, source)
+    x = x + 120
+    fire("CHAT_MSG_MONSTER_YELL", line, source)
+    assert(not next(saved))
+    x = x - 120
+    fire("CHAT_MSG_MONSTER_YELL", line, source)
+    local record = assert(saved["path-11457"])
+    assert(record.source == "local" and record.verified and not saved["path-11398"])
+    tick(1)
+    check("Mulgore", "Board now · Leaves in 0:30", windshapers)
+    fire("CHAT_MSG_MONSTER_YELL", line, source)
+    assert(saved["path-11457"] == record)
+    x, y, map = -785.3, 369.3, 1
+    fire("PLAYER_ENTERING_WORLD")
+    checkBillboards(1)
+    check("Zephras Isle", "Arrives in 2:56", brix)
+    guids.target = guids[two]
+    command("debug")
+    assert(messages[#messages]:find("airship-zephras-mulgore · side b", 1, true))
+    saved["path-11457"] = nil
+    fire("CHAT_MSG_MONSTER_YELL", "The Skycutter to Zephras Isle has just arrived.", "Brix Xizzix")
+    fire("CHAT_MSG_MONSTER_SAY", line, source)
+    assert(not next(saved))
+end
+
+-- Each stop gets one screen copy regardless of nameplate churn. Opening,
+-- changing or hiding its overhead twin must not restart or mute the screen.
+do
+    local function copies(destination)
+        local screen, overhead
+        for _, frame in ipairs(frames) do
+            if frame.shown and frame.destination == destination then
+                if frame.screen then
+                    assert(not screen and frame.anchor == UIParent and frame.offset < 0)
+                    screen = frame
+                else
+                    assert(not overhead and frame.anchor == frame.parent and frame.parent ~= UIParent)
+                    overhead = frame
+                end
+            end
+        end
+        return screen, overhead
+    end
+    local function none()
+        for _, f in ipairs(frames) do
+            if f ~= driver then
+                assert(not f.shown and not f.onUpdate and not f.anchor and not f.destination)
+            end
+        end
+    end
+    DockOClockDB, DockOClockSightings = {sync = false, tick = false}, {}
+    played, stopped, plates, guids = {}, {}, {}, {}
+    function UnitFactionGroup() return "Alliance" end
+    x, y, map = -8625.16, 1241.52, 0 -- city side of Idrieth, over 100 yd from the ship
+    command = login(nil)
+    local screen, overhead = copies("Auberdine")
+    assert(screen and not overhead and screen.countdown == "Waiting for timing")
+    assert(screen.x == 0 and screen.scale == 1 and screen.onUpdate and #played == 1)
+    for i = 1, 4 do tick(1) end
+    local idrieth = attach(one, 276318)
+    fire("NAME_PLATE_UNIT_ADDED", one)
+    local same, twin = copies("Auberdine")
+    assert(same == screen and twin.parent == idrieth and twin.countdown == screen.countdown)
+    assert(twin.onUpdate and not screen.onUpdate and #played == 1, "second opening sound")
+    idrieth.behind = true
+    fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED")
+    assert(copies("Auberdine") == screen and not twin.shown and #played == 1)
+    idrieth.behind = false
+    fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED")
+    assert(twin.shown and not twin.onUpdate and #played == 1)
+    command("billboard 125")
+    assert(screen.scale == 1.25 and twin.scale == 1.25)
+    command("dockmasters off")
+    assert(screen.shown and not twin.shown and not DockOClockDB.showDockmasters)
+    command("demo")
+    assert(screen.displayTitle == "DEMO ONLY")
+    command("replay")
+    assert(screen.displayTitle == "AUBERDINE")
+    command("screen off")
+    none()
+    command = login(nil)
+    assert(not DockOClockDB.showDockmasters and not DockOClockDB.showDockBoard)
+    none()
+    command("dockmasters on")
+    screen, overhead = copies("Auberdine")
+    assert(not screen and overhead.parent == idrieth)
+    command("fallback on")
+    screen, twin = copies("Auberdine")
+    assert(screen and not screen.onUpdate and twin == overhead and DockOClockDB.showDockBoard)
+    fire("PLAYER_LEAVING_WORLD")
+    none()
+    assert(not timer)
+    fire("PLAYER_ENTERING_WORLD")
+    assert(copies("Auberdine") and overhead.shown)
+    x, y, map = -8800, 640, 0
+    tick(1)
+    none()
+
+    -- A remote custom sign on another NPC never adds its stop to the screen.
+    guids.target = guids[one]
+    command("sign ratchet")
+    screen, overhead = copies("Ratchet")
+    assert(not screen and overhead.parent == idrieth)
+    command("dockmasters off")
+    none()
+    assert(#DockOClockDB.signs == 1)
+    command("dockmasters on")
+    assert(select(2, copies("Ratchet")))
+
+    -- Unmapped piers work without an attendant. Keep the same row through
+    -- the exit band, release at 116 yards and reuse it on the next approach.
+    DockOClockDB, DockOClockSightings = {sync = false}, {}
+    plates, guids = {}, {}
+    x, y, map = -4197.3 + 105, 3286.6, 1
+    command = login(nil)
+    none()
+    x = -4197.3 + 99
+    tick(1)
+    local coast = assert(copies("The Forgotten Coast"))
+    assert(coast.onUpdate and coast.displayClock == "--:--")
+    x = -4197.3 + 115
+    tick(1)
+    assert(copies("The Forgotten Coast") == coast)
+    x = -4197.3 + 116
+    tick(1)
+    none()
+    x = -4197.3
+    tick(1)
+    assert(copies("The Forgotten Coast") == coast and coast.onUpdate)
+
+    -- Menethil's Theramore countdown starts well before Adam's board.
+    -- Simulate both nameplates staying visible throughout the walk.
+    DockOClockDB, DockOClockSightings = {sync = false, tick = false}, {}
+    played, stopped, plates, guids = {}, {}, {}, {}
+    local adam, don = attach(one, 12658), attach(two, 12657)
+    x, y, map = -3905.2, -585.8 + 221, 0
+    local menethil, client = login(nil)
+    none()
+    assert(client.Ledger.Observe("path-292", GetServerTime() * 1000.0 - 53325))
+    y = -585.8 + 220
+    tick(1)
+    local early, plate = copies("Theramore")
+    assert(early and not plate and early.countdown == "Board now · Leaves in 1:00")
+    guids.target = guids[one]
+    menethil("sign")
+    assert(messages[#messages]:find("not at a dock", 1, true))
+    y = -585.8 + 110
+    tick(1)
+    assert(copies("Theramore") == early and not select(2, copies("Theramore")))
+    y = -585.8 + 99
+    tick(1)
+    assert(copies("Theramore") == early and select(2, copies("Theramore")).parent == adam)
+    assert(#played == 1 and early.countdown == "Board now · Leaves in 0:58")
+    x, y = -3720.63, -596.35
+    tick(1)
+    assert(copies("Theramore") == early and not select(2, copies("Theramore")))
+    assert(copies("Southshore") and select(2, copies("Southshore")).parent == don)
+    x, y = -3905.2, -585.8 + 235
+    tick(1)
+    assert(copies("Theramore") == early and not copies("Southshore"))
+    menethil("screen off")
+    none()
+    menethil("screen on")
+    assert(copies("Theramore"))
+    y = -585.8 + 236
+    tick(1)
+    none()
+
+    -- Southshore has its own 185/200-yard screen range. Approach from
+    -- north of the ship so the pier is closer than Don Pompa.
+    x, y = -3709.5 + 186, -575.1
+    tick(1)
+    none()
+    x = -3709.5 + 185
+    tick(1)
+    local north, northPlate = copies("Southshore")
+    assert(north and not northPlate and not copies("Theramore"))
+    guids.target = guids[two]
+    menethil("sign")
+    assert(messages[#messages]:find("not at a dock", 1, true))
+    x = -3709.5 + 200
+    tick(1)
+    assert(copies("Southshore") == north)
+    x = -3709.5 + 201
+    tick(1)
+    none()
+
+    -- At the Theramore ship, Don is just inside 185 yards even though
+    -- his ship is farther away. Only Adam should have an overhead board.
+    x, y = -3905.2, -585.8
+    tick(1)
+    local otherPier, otherPlate = copies("Southshore")
+    assert(otherPier and not otherPlate and select(2, copies("Theramore")).parent == adam)
+    x, y = -3720.63, -596.35
+    tick(1)
+    assert(copies("Southshore") == otherPier and select(2, copies("Southshore")).parent == don)
+    assert(copies("Theramore") and not select(2, copies("Theramore")))
+
+    -- The return trip still has the regular 100-yard screen range.
+    x, y, map = -4016.4, -4740.6 - 200, 1
+    tick(1)
+    none()
+
+    -- At Southshore the next stop is Auberdine. Walk toward Raul from
+    -- town, then leave past the ship. Only the screen gets 15 more yards.
+    plates, guids = {}, {}
+    local sweete = attach(one, 276316)
+    x, y, map = -1062.19 + 116, -555.41, 0
+    command = login(nil)
+    none()
+    x = -1062.19 + 115
+    tick(1)
+    local auberdine, onRaul = copies("Auberdine")
+    assert(auberdine and not onRaul and not copies("Southshore"))
+    x = -1062.19 + 100
+    tick(1)
+    assert(copies("Auberdine") == auberdine and select(2, copies("Auberdine")).parent == sweete)
+    x, y = -1102.6 - 130, -554.7
+    tick(1)
+    assert(copies("Auberdine") == auberdine and not select(2, copies("Auberdine")))
+    x = -1102.6 - 131
+    tick(1)
+    none()
+    x = -1102.6 - 116
+    tick(1)
+    none()
+    x = -1102.6 - 115
+    tick(1)
+    assert(copies("Auberdine") and not select(2, copies("Auberdine")))
+
+    -- Thamarian's three destinations fit across a narrow viewport at the
+    -- largest preference. Resizing back restores the saved percentage.
+    local originalWidth = UIParent.GetWidth
+    function UIParent:GetWidth() return 720 end
+    x, y, map = 6494.53, 801.78, 1
+    plates, guids = {}, {}
+    local hub = attach(one, 12656)
+    command = login(nil)
+    command("billboard 150")
+    local priorRight = -360
+    for _, destination in ipairs({southPier, northPier, west}) do
+        local card, npc = copies(destination)
+        assert(card and npc.parent == hub and npc.displayClock == card.displayClock)
+        assert(card.scale < 1 and npc.scale == 1.5 and DockOClockDB.billboardScale == 150)
+        assert((card.x - card.width/2) * card.scale > priorRight)
+        priorRight = (card.x + card.width/2) * card.scale
+    end
+    assert(priorRight < 360)
+    UIParent.GetWidth = originalWidth
+    tick(1)
+    assert(copies(west).scale == 1.5 and copies(west).clears == 0)
+    command("billboard 100")
+
+    -- Voyager supplies two simultaneous departures on a shared tower.
+    -- Reordering and removing rows must leave the surviving flaps alone.
+    api.GetAllServices, api.GetNextArrival = towerServices, towerArrival
+    plates, guids = {}, {}
+    x, y, map = 1354, -4642.7, 1
+    function UnitFactionGroup() return "Horde" end
+    played, stopped = {}, {}
+    local frezzaPlate = attach(one, 9564)
+    rows = {
+        { id = tower1, side = "a", kind = "zeppelin", distanceYards = 5 },
+        { id = tower2, side = "a", kind = "zeppelin", distanceYards = 20 },
+    }
+    arrival, departure, timed = 84, 122, true
+    local before = calls
+    command = login(api)
+    local uc, plate = copies("Undercity")
+    local gg = assert(copies("Grom'gol"))
+    assert(uc.x > 0 and gg.x == -uc.x and uc.x - gg.x > uc.width)
+    assert(plate.parent == frezzaPlate and uc.displayClock == "01:24" and plate.displayClock == uc.displayClock)
+    assert(calls == before + 2 and #played == 1)
+    rows[1], rows[2] = rows[2], rows[1]
+    arrival = 83
+    tick(1)
+    assert(copies("Undercity") == uc and uc.x > 0 and uc.displayClock == "01:23")
+    assert(calls == before + 4 and plate.displayClock == uc.displayClock)
+    rows[1].distanceYards = 116
+    tick(1)
+    assert(not gg.shown and not gg.onUpdate and uc.shown and uc.x == 0 and uc.clears == 0)
+    assert(#played == 1)
+    rows = {}
+    tick(1)
+    none()
+
+    -- Approach Undercity from the north as Alliance. The screen rows
+    -- start early, while both simulated nameplates keep their old range.
+    do
+        DockOClockDB, DockOClockSightings = {sync = false, sound = "off"}, {}
+        plates, guids = {}, {}
+        local zapetta, hin = attach(one, 9566), attach(two, 3150)
+        function UnitFactionGroup() return "Alliance" end
+        x, y, map = 2230, 265, 0
+        command = login(nil)
+        none()
+        x = 2210
+        tick(1)
+        local org, orgPlate = copies("Orgrimmar")
+        local grom, gromPlate = copies("Grom'gol")
+        assert(org and grom and not orgPlate and not gromPlate)
+        command("factions off")
+        none()
+        command("factions on")
+        org, grom = copies("Orgrimmar"), copies("Grom'gol")
+        x = 2060
+        tick(1)
+        assert(copies("Orgrimmar") == org and select(2, copies("Orgrimmar")).parent == zapetta)
+        assert(copies("Grom'gol") == grom and select(2, copies("Grom'gol")).parent == hin)
+        x = 2230
+        tick(1)
+        assert(copies("Orgrimmar") == org and not select(2, copies("Orgrimmar")))
+        assert(not copies("Grom'gol"))
+        x = 2240
+        tick(1)
+        none()
+    end
+
+    -- The nearby control is independent of the big board's Hostile filter.
+    -- Both Grom'gol platforms are visible to an Alliance visitor by default.
+    DockOClockDB, DockOClockSightings = {sync = false, sound = "off", boardHostile = false}, {}
+    plates, guids = {}, {}
+    local nezraz, squibby = attach(one, 3149), attach(two, 12137)
+    function UnitFactionGroup() return "Alliance" end
+    x, y, map = -12430, 211, 0
+    command = login(nil)
+    local function gromgol()
+        for destination, owner in pairs({Orgrimmar = nezraz, Undercity = squibby}) do
+            local card, npc = copies(destination)
+            assert(card and npc and npc.parent == owner and card.displayClock == npc.displayClock)
+        end
+        assert(DockOClockDB.showAllFactions and not DockOClockDB.boardHostile)
+    end
+    gromgol()
+    command("factions off")
+    none()
+    guids.target = guids[one]
+    command("debug")
+    assert(messages[#messages]:find("/doclock factions on", 1, true))
+    command = login(nil)
+    none()
+    assert(not DockOClockDB.showAllFactions)
+    command("factions on")
+    gromgol()
+    command("factions off")
+    x, y = -14298, 539
+    tick(1)
+    assert(copies("Ratchet"), "a neutral departure was filtered out")
+    x, y = -8625.16, 1271.52
+    tick(1)
+    assert(copies("Auberdine"), "a friendly departure was filtered out")
+    function UnitFactionGroup() return "Horde" end
+    tick(1)
+    none()
+    command("factions on")
+    assert(copies("Auberdine"))
+end
+
+-- Myizz is one stationary NPC in Booty Bay. His customized sign should
+-- survive a different spawn GUID without becoming a general "all" sign.
+do
+    local key = "boat-bootybay-ratchet:a"
+    local old = "Creature-0-41972-0-11027277-2834-0000000001"
+    local sign = {id = 6, npc = 2834, name = "Myizz Luckycatch", guid = old, stop = key}
+    local guard = {id = 5, npc = 6086, name = "Auberdine Sentinel",
+        guid = "Creature-0-1-2-3-6086-AA", stop = "boat-auberdine-ruttheran:a"}
+    DockOClockDB = { signs = {guard, sign}, sync = false, showDockBoard = false }
+    DockOClockSightings, plates, guids = {}, {}, {}
+    local myizz = attach(one, 2834)
+    attach(two, 6086)
+    guids.target, plates.target = guids[one], myizz
+    local mapID = 1434
+    function C_Map.GetBestMapForUnit() return mapID end
+    x, y, map = -14550, 475, 0
+    command = login(nil)
+    checkBillboards(1)
+    check("Ratchet", "Waiting for timing", myizz)
+    command("debug")
+    assert(messages[#messages]:find("boat-bootybay-ratchet · side a", 1, true))
+    assert(messages[#messages]:find("attached to nameplate1", 1, true))
+    command("sign ratchet")
+    assert(#DockOClockDB.signs == 2 and sign.guid == old and not sign.all)
+    mapID = 1439
+    tick(1)
+    checkBillboards(0)
+    command("debug")
+    assert(messages[#messages]:find("different spawn ID", 1, true))
+    mapID = secret
+    tick(1)
+    checkBillboards(0)
+    mapID = 1434
+    guids[one], guids.target = secret, secret
+    function UnitCreatureID(unit) if unit == one or unit == "target" then return 2834 end end
+    tick(1)
+    checkBillboards(0)
+    command("debug")
+    assert(messages[#messages]:find("ID unavailable", 1, true))
+    UnitCreatureID = nil
+    guids[one] = "Creature-0-99-0-200-2834-0000000002"
+    guids.target = guids[one]
+    command = login(nil)
+    checkBillboards(1)
+    assert(label("Ratchet").parent == myizz)
+    command("unsign")
+    assert(#DockOClockDB.signs == 1 and DockOClockDB.signs[1] == guard)
+    checkBillboards(0)
+end
+
+-- The original north and south signs were placed with /sign, without
+-- /bind tags. Both guards have new GUIDs and neither exposes coordinates.
+do
+    local function sentinelSign(id, stop)
+        return {id = id, npc = 6086, name = "Auberdine Sentinel", zone = "Darkshore",
+            stop = stop, guid = "Creature-0-10-1-11-6086-000000000" .. id}
+    end
+    DockOClockDB = {sync = false, sound = "board", showDockBoard = false, signs = {
+        sentinelSign(4, "boat-auberdine-menethil:a"),
+        sentinelSign(5, "boat-auberdine-ruttheran:a"),
+    }}
+    DockOClockSightings, plates, guids, played, stopped = {}, {}, {}, {}, {}
+    function UnitFactionGroup() return "Alliance" end
+    function UnitPosition(unit)
+        if unit == "player" then return x, y, 0, map end
+    end
+    function C_Map.GetBestMapForUnit(unit)
+        if unit == "player" then return map == 1 and 1439 or 1434 end
+    end
+    function CheckInteractDistance(unit) return plates[unit] ~= nil end
+    local function pair(layer)
+        for _, unit in ipairs({one, two}) do
+            attach(unit, 6086)
+            guids[unit] = "Creature-0-" .. layer .. "-1-42-6086-000000000" .. unit:sub(-1)
+        end
+    end
+    local function winner(destination)
+        checkBillboards(1)
+        local board = assert(label(destination), "wrong sentinel destination")
+        local unit = board.parent.namePlateUnitToken
+        assert((unit == one or unit == two) and not board.parent.behind)
+        return unit
+    end
+    local function target(unit)
+        plates.target, guids.target = plates[unit], guids[unit]
+    end
+
+    x, y, map = 6575.31, 769.69, 1
+    pair(20)
+    command = login(nil)
+    local selected = winner(northPier)
+    for i = 1, 4 do tick(1) end
+    assert(winner(northPier) == selected and #played == 1)
+    target(selected)
+    command("debug")
+    assert(messages[#messages]:find("boat-auberdine-ruttheran · side a", 1, true))
+    assert(messages[#messages]:find("attached to " .. selected, 1, true))
+    plates.target, guids.target = nil, nil
+
+    plates[one].behind, plates[two].behind = true, true
+    fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", selected)
+    checkBillboards(0)
+    plates[one].behind, plates[two].behind = false, false
+    fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", selected)
+    selected = winner(northPier)
+    assert(not label(northPier).onUpdate and #played == 1, "camera turn replayed the sentinel opening")
+
+    -- A new owner takes over the winner's token without a removal event.
+    local other = selected == one and two or one
+    attach(selected, 68)
+    tick(1)
+    assert(winner(northPier) == other, "the second sentinel did not take over")
+    local overview = attach("nameplate3", 12656)
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+    checkBillboards(4)
+    local destinations = {}
+    for _, frame in ipairs(frames) do
+        if frame.shown and frame.parent == overview then destinations[frame.destination] = true end
+    end
+    assert(destinations[northPier] and destinations[west] and destinations[southPier])
+    plates.nameplate3, guids.nameplate3 = nil, nil
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate3")
+    assert(winner(northPier) == other)
+
+    -- Rediscover the same NPC type in town, on another continent and at
+    -- the south pier. Stale nameplate tokens must never carry a north sign.
+    pair(30)
+    x, y = 6330, 505
+    tick(1)
+    checkBillboards(0)
+    x, y, map = 6430.78, 815.54, 0
+    tick(1)
+    checkBillboards(0)
+    map = 1
+    tick(1)
+    winner(southPier)
+    pair(40)
+    command = login(nil)
+    selected = winner(southPier)
+    other = selected == one and two or one
+    target(other)
+    command("bind south")
+    assert(winner(southPier) == other, "rebinding did not move the south board")
+    target(selected)
+    command("bind south")
+    tick(1)
+    assert(winner(southPier) == selected, "repeated binding left duplicate south boards")
+    assert(#DockOClockDB.signs == 2 and DockOClockDB.signs[1].anchor.source == "player")
+    assert(DockOClockDB.signs[1].anchor.x == x and DockOClockDB.signs[1].anchor.y == y)
+    command("sign")
+    assert(#DockOClockDB.signs == 2 and DockOClockDB.signs[1].pier == "south")
+    local legacy = DockOClockDB.signs[2]
+    attach("nameplate3", 6740)
+    target("nameplate3")
+    command("bind north")
+    assert(#DockOClockDB.signs == 3)
+    command("unbind north")
+    assert(#DockOClockDB.signs == 2 and DockOClockDB.signs[2] == legacy)
+
+    -- With no saved signs, each pier has a single automatic board. It
+    -- must coexist with all three Thamarian frames, even for the same stop.
+    DockOClockDB = {sync = false, showDockBoard = false}
+    plates, guids = {}, {}
+    pair(50)
+    command = login(nil)
+    winner(southPier)
+    x, y = 6510.25, 829.29
+    tick(1)
+    checkBillboards(0)
+    x, y = 6575.31, 769.69
+    tick(1)
+    selected = winner(northPier)
+    overview = attach("nameplate3", 12656)
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+    checkBillboards(4)
+    plates.nameplate3, guids.nameplate3 = nil, nil
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate3")
+    target(selected)
+    command("debug")
+    assert(messages[#messages]:find("boat-auberdine-ruttheran · side a", 1, true))
+    command("unbind north")
+    checkBillboards(0)
+    local bindAddon
+    command, bindAddon = login(nil)
+    checkBillboards(0)
+    command("bind north")
+    assert(winner(northPier) == selected)
+    assert(#DockOClockDB.signs == 1 and DockOClockDB.signs[1].anchor.source == "player")
+    -- Placement uses QuestieDB even if the client provides a different
+    -- live reading. Still check the guard's actual post during rendering.
+    local nearby = selected
+    function UnitPosition(unit)
+        if unit == "player" then return x, y, 0, map end
+        if unit == nearby or unit == "target" then return x + 2, y + 3, 0, map end
+        return x + 80, y, 0, map
+    end
+    bindAddon.WorldLandmarks.NearestSpawn = function(id, player)
+        if id == 6086 and player.x == x and player.y == y and player.map == map then
+            return { x=x-1, y=y+4, map=map, source="questie" }
+        end
+    end
+    command("bind north")
+    local anchor = DockOClockDB.signs[1].anchor
+    assert(#DockOClockDB.signs == 1 and anchor.source == "questie" and anchor.x == x-1 and anchor.y == y+4)
+    assert(messages[#messages]:find("QuestieDB", 1, true))
+    nearby = selected == one and two or one
+    tick(1)
+    assert(winner(northPier) == nearby)
+
+    -- The player can see a plate before getting into interaction range.
+    -- A saved player anchor at the far side of the pair must not delay it.
+    function UnitPosition(unit)
+        if unit == "player" then return x, y, 0, map end
+    end
+    function CheckInteractDistance() return false end
+    local saved = sentinelSign(5, "boat-auberdine-ruttheran:a")
+    saved.anchor = { x = 6583, y = 769.69, map = 1, source = "player" }
+    DockOClockDB = {sync = false, showDockBoard = false, signs = {saved}}
+    plates, guids, played = {}, {}, {}
+    x, y = 6575.31 - 45, 769.69
+    command = login(nil)
+    checkBillboards(0)
+    pair(60)
+    fire("NAME_PLATE_UNIT_ADDED", one)
+    fire("NAME_PLATE_UNIT_ADDED", two)
+    selected = winner(northPier)
+    for _, distance in ipairs({41, 35, 28, 20, 35, 44}) do
+        x = 6575.31 - distance
+        tick(1)
+        assert(winner(northPier) == selected)
+    end
+    assert(#played == 1 and not label(northPier).onUpdate)
+    plates[one], plates[two], guids[one], guids[two] = nil, nil, nil, nil
+    fire("NAME_PLATE_UNIT_REMOVED", one)
+    fire("NAME_PLATE_UNIT_REMOVED", two)
+    checkBillboards(0)
+
+    -- No saved sign or previously recognized guards required on approach.
+    DockOClockDB = {sync = false, showDockBoard = false}
+    x, y = 6430.78 + 40, 815.54
+    pair(61)
+    command = login(nil)
+    winner(southPier)
+
+    -- Walking away from the junction, the known junction guard must
+    -- never borrow the south board, even if the pier is now closer.
+    plates, guids = {}, {}
+    x, y = 6510.25, 829.29
+    attach(one, 6086)
+    command = login(nil)
+    checkBillboards(0)
+    x, y = 6430.78 + 45, 815.54
+    tick(1)
+    checkBillboards(0)
+    attach(two, 6086)
+    guids[two] = guids[one] .. "2"
+    fire("NAME_PLATE_UNIT_ADDED", two)
+    assert(winner(southPier) == two)
+    x = 6430.78 + 40
+    tick(1)
+    assert(winner(southPier) == two)
+    plates[two], guids[two] = nil, nil
+    fire("NAME_PLATE_UNIT_REMOVED", two)
+    checkBillboards(0)
+
+    -- Where the client provides a guard position it beats player proximity.
+    x, y = 6510.25, 829.29
+    function UnitPosition(unit)
+        if unit == "player" or unit == one then return x, y, 0, map end
+        if unit == two then return 6429.47, 810.95, 0, 1 end
+    end
+    attach(two, 6086)
+    guids[two] = guids[one] .. "3"
+    fire("NAME_PLATE_UNIT_ADDED", two)
+    assert(winner(southPier) == two)
 end

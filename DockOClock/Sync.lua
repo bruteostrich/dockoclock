@@ -9,9 +9,10 @@ ns.Sync = Sync
 --
 -- VYF1 uses numeric path suffixes for sightings and bit positions in the
 -- lexically sorted *non-lift* route list for requests. Bit 2 is Dalaran's
--- Skycutter. Leave bit 3 reserved for the separate Mulgore service.
+-- Skycutter, bit 3 is Mulgore's.
 local bits = {
-    ["path-11167"] = 1, ["path-11391"] = 2, ["path-11398"] = 4, ["path-11616"] = 16,
+    ["path-11167"] = 1, ["path-11391"] = 2, ["path-11398"] = 4, ["path-11457"] = 8,
+    ["path-11616"] = 16,
     ["path-241"] = 32, ["path-285"] = 64, ["path-292"] = 128, ["path-293"] = 256,
     ["path-301"] = 512, ["path-302"] = 1024, ["path-303"] = 2048,
 }
@@ -356,7 +357,7 @@ function Sync.Request(path)
         local time = GetServerTime()
         local mask = missing(time)
         if mask == 0 then return end
-        local text = string.format("~RR|v=0.4.3|m=%x|h=000000", mask)
+        local text = string.format("~RR|v=0.4.8|m=%x|h=000000", mask)
         for _, channel in ipairs(channels) do
             if not pending[channel] and time >= (nextRequest[channel] or 0) and (channel ~= "YELL" or time >= publicQuietUntil)
                 and send(channel, text, time) then

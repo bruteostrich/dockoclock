@@ -1,18 +1,27 @@
 local ns = ...
 local boat, harbor = "boat-bootybay-ratchet", "boat-stormwind-auberdine"
 local tanaris = "boat-tanaris-powderfuse"
+local theramore = "boat-menethil-theramore"
+local village = "boat-auberdine-ruttheran"
+local southshore = "boat-menethil-southshore"
 local tower, jungle = "zeppelin-orgrimmar-undercity", "zeppelin-orgrimmar-gromgol"
 local northern = "zeppelin-undercity-gromgol"
 local circuit = "boat-southshore-auberdine"
+local sky = "airship-zephras-mulgore"
 local services = {
     { id = boat, kind = "boat", from = "Booty Bay", to = "Ratchet", oneWay = false },
     { id = harbor, kind = "boat", from = "Stormwind Harbor", to = "Auberdine", oneWay = false },
     { id = tanaris, kind = "boat", from = "Steamwheedle Port", to = "Powderfuse Port", oneWay = false },
+    { id = theramore, kind = "boat", from = "Menethil Harbor", to = "Theramore", oneWay = false },
+    { id = village, kind = "boat", from = "Auberdine", to = "Rut'theran Village", oneWay = false },
+    { id = southshore, kind = "boat", from = "Menethil Harbor", to = "Southshore",
+      oneWay = true, circuit = true, nextLeg = "Auberdine" },
     { id = tower, kind = "zeppelin", from = "Orgrimmar", to = "Undercity", oneWay = false },
     { id = jungle, kind = "zeppelin", from = "Orgrimmar", to = "Grom'gol", oneWay = false },
     { id = northern, kind = "zeppelin", from = "Undercity", to = "Grom'gol", oneWay = false },
     { id = circuit, kind = "boat", from = "Southshore", to = "Auberdine",
       oneWay = true, circuit = true, nextLeg = "Menethil Harbor" },
+    { id = sky, kind = "airship", from = "Valanaar Skydocks", to = "Mulgore", oneWay = false },
     { id = "rail", kind = "tram", from = "Station", to = "City", oneWay = false },
     { id = "flight", kind = "airship", from = "A", to = "B", oneWay = false },
     { id = "bad", kind = "boat", from = "Pier", to = "  ", oneWay = false },
@@ -118,6 +127,48 @@ local function exercise()
     assert(active[keys[260405]].state.text == "Board now · Leaves in 0:38")
     poll({ row(tanaris, "b", 15) }, keys[260359])
     assert(active[keys[260359]].destination == "Steamwheedle Port")
+    assert(keys[10118] == village .. ":b")
+    api.query = function() return 23, 83, true, 2, "path-293", 7 end
+    poll({ row(village, "b", 177) }, keys[10118])
+    assert(active[keys[10118]].destination == "Auberdine")
+    assert(active[keys[10118]].state.text == "Arrives in 0:23")
+    assert(keys[12716] == theramore .. ":b")
+    api.query = function() return 22, 82, true, 2, "path-292", 7 end
+    poll({ row(theramore, "b", 27) }, keys[12716])
+    assert(active[keys[12716]].destination == "Menethil Harbor")
+    assert(active[keys[12716]].state.text == "Arrives in 0:22")
+    assert(keys[12658] == theramore .. ":a" and keys[12657] == southshore .. ":a")
+    poll({ row(theramore, "a", 221) })
+    poll({ row(theramore, "a", 220) }, keys[12658])
+    assert(active[keys[12658]].screenOnly and active[keys[12658]].state.seconds)
+    poll({ row(theramore, "a", 235) }, keys[12658])
+    poll({ row(theramore, "a", 236) })
+    poll({ row(theramore, "b", 200) })
+    poll({ row(theramore, "a", 200, "boat", "cyan") })
+    poll({ row(theramore, "a", 23) }, keys[12658])
+    assert(active[keys[12658]].destination == "Theramore" and not active[keys[12658]].screenOnly)
+    api.query = function() return 0, 31, true, 1, "path-11167", 4 end
+    poll({ row(southshore, "a", 186) })
+    poll({ row(southshore, "a", 185) }, keys[12657])
+    assert(active[keys[12657]].screenOnly and active[keys[12657]].state.seconds)
+    poll({ row(southshore, "a", 200) }, keys[12657])
+    poll({ row(southshore, "a", 201) })
+    poll({ row(southshore, "a", 150, "boat", "cyan") })
+    poll({ row(circuit, "a", 160) })
+    poll({ row(southshore, "a", 24) }, keys[12657])
+    assert(active[keys[12657]].destination == "Southshore" and not active[keys[12657]].screenOnly)
+    assert(keys[275270] == sky .. ":a" and keys[262502] == sky .. ":b")
+    api.query = function(_, side)
+        if side == "a" then return 0, 29, true, 1, "path-11457", 3 end
+        return 176, 236, true, 1, "path-11457", 3
+    end
+    poll({ row(sky, "a", 25, "airship") }, keys[275270])
+    assert(active[keys[275270]].destination == "Mulgore")
+    assert(active[keys[275270]].state.text == "Board now · Leaves in 0:29")
+    poll({ row(sky, "b", 10, "airship") }, keys[262502])
+    assert(active[keys[262502]].destination == "Zephras Isle")
+    assert(active[keys[262502]].state.text == "Arrives in 2:56")
+    poll({ row(sky, "a", 25, "zeppelin"), row(sky, "b", 10, "boat") })
     api.query = nil
 
     poll({ row("rail", "a", 10, "tram"), row("flight", "a", 10, "airship"),
@@ -155,7 +206,18 @@ local function exercise()
     poll(orgrimmar, keys[9564], keys[12136])
     assert(active[keys[9564]].state.phase == "waiting" and voyager.Status() == ready)
     api.query = nil
+    -- Only departures from Undercity get the longer screen range.
+    local function undercity(yards)
+        return { row(tower, "b", yards, "zeppelin"), row(northern, "a", yards, "zeppelin") }
+    end
+    poll(undercity(161))
+    poll(undercity(160), keys[9566], keys[3150])
+    assert(active[keys[9566]].screenOnly and active[keys[3150]].screenOnly)
+    poll(undercity(175), keys[9566], keys[3150])
+    poll(undercity(176))
+    poll({ row(tower, "a", 120, "zeppelin"), row(northern, "b", 120, "zeppelin") })
     poll({ row(tower, "b", 36, "zeppelin"), row(northern, "a", 11, "zeppelin") }, keys[9566], keys[3150])
+    assert(not active[keys[9566]].screenOnly and not active[keys[3150]].screenOnly)
     assert(active[keys[9566]].destination == "Orgrimmar")
     assert(active[keys[3150]].destination == "Grom'gol")
     poll({ row(jungle, "b", 12, "zeppelin"), row(northern, "b", 18, "zeppelin") }, keys[3149], keys[12137])

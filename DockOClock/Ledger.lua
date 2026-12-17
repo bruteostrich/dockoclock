@@ -53,6 +53,7 @@ function Ledger.Start()
     if type(DockOClockSightings) ~= "table" then DockOClockSightings = {} end
     local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName()
     Ledger.Open(DockOClockSightings, realm)
+    return realm
 end
 
 function Ledger.Observe(id, epochMs)

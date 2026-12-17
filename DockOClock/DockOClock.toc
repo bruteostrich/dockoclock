@@ -2,15 +2,19 @@
 ## Title: Dock O’Clock
 ## Notes: Learn and share boat, zeppelin and Skycutter departures on split-flap boards at the pier and on the minimap.
 ## Author: bruteostrich
-## Version: 0.4.3
-## OptionalDeps: VoyagerForever
-## SavedVariables: DockOClockSightings
+## Version: 0.4.8
+## OptionalDeps: VoyagerForever, NauticusClassicResurrected, OneForAll, QuestieDB
+## SavedVariables: DockOClockSightings, DockOClockNauticus
 ## SavedVariablesPerCharacter: DockOClockDB
 
 Paths.lua
 Routes.lua
 Timing.lua
 Ledger.lua
+NauticRoutes.lua
+NauticWire.lua
+Nauticus.lua
+OneForAll.lua
 Observer.lua
 Sync.lua
 Standalone.lua
@@ -21,6 +25,10 @@ Audio.lua
 Options.lua
 Display.lua
 Plates.lua
+Plane.lua
+WorldCamera.lua
+WorldLandmarks.lua
+World.lua
 Station.lua
 Minimap.lua
 Main.lua

@@ -59,7 +59,7 @@ registration = 1
 assert(sync.Start() and sync.Enabled())
 registration = 0
 
--- Path 241 remains bit 5. The Mulgore Skycutter's slot stays reserved.
+-- Path 241 remains bit 5 when the Mulgore Skycutter fills bit 3.
 -- As in Voyager, a request lists every route without a fresh verified time.
 for k in pairs(ns.Paths) do
     if k ~= boat then stored[k] = { source = "peer", verified = true, seenAt = now, epochMs = 0 } end
@@ -95,11 +95,12 @@ assert(sync.Receive("VYF1", wire, "YELL", "Rider-Realm"))
 assert(received[1][1] == boat and received[1][2] == 0 and received[1][3] == now - 179)
 assert(not sync.Receive("VYF1", wire, "YELL", "Rider-Realm"))
 assert(#received == 1 and #outbox == 0)
-local remote = "~RS|ttl=3|x=-14250|y=550|d=241:351:4:AbCd+1234,302:1750000000:19:cafe,11457:0:0:dead"
+local remote = "~RS|ttl=3|x=-14250|y=550|d=241:351:4:AbCd+1234,302:1750000000:19:cafe,11457:57:0:dead"
 assert(sync.Receive("VYF1", remote, "YELL", "Other"))
-assert(#received == 3 and received[2][1] == boat and received[2][2] == 351000)
+assert(#received == 4 and received[2][1] == boat and received[2][2] == 351000)
 assert(received[2][4] == "Other" and received[2][5] == "YELL" and received[2][6] == "abcd+1234")
 assert(received[3][1] == zeppelin and received[3][2] == 1750000000000.0)
+assert(received[4][1] == "path-11457" and received[4][2] == 57000)
 assert(sync.Receive("VYF1", "~RS|ttl=0|d=path-302:48:0:0012", "GUILD", "Member"))
 
 -- Exercise all five VYF1 SafeByte substitutions before native inflation.
@@ -111,7 +112,7 @@ C_EncodingUtil = { DecompressString = function(data, method)
     return remote:sub(3)
 end }
 assert(sync.Receive("VYF1", compressed, "RAID", "RaidMember") and decoded)
-assert(#received == 6)
+assert(#received == 8)
 C_EncodingUtil.DecompressString = function() error("corrupt") end
 assert(not sync.Receive("VYF1", compressed, "RAID", "Bad"))
 assert(not sync.Receive("VYF1", remote, "WHISPER", "Other2"))
@@ -125,7 +126,7 @@ for i, malformed in ipairs({
 }) do
     assert(not sync.Receive("VYF1", malformed, "GUILD", "Bad" .. i))
 end
-assert(#received == 6 and #outbox == 0)
+assert(#received == 8 and #outbox == 0)
 assert(sync.Receive("VYF1", wire, "GUILD", "Rider-Realm"), "guild may upgrade a public sighting")
 
 sync = fresh()
@@ -170,7 +171,23 @@ sync = fresh()
 assert(sync.Start())
 for k in pairs(ns.Paths) do sync.Request(k) end
 advance(1)
-assert(frame("GUILD"):find("|m=ff7|", 1, true))
+assert(frame("GUILD"):find("|m=fff|", 1, true))
+-- A request for only the Horde skycutter must not select Dalaran.
+sync = fresh()
+assert(sync.Start())
+for k in pairs(ns.Paths) do
+    if k ~= "path-11457" then stored[k] = { source = "local", verified = true, seenAt = now, epochMs = 0 } end
+end
+sync.Request("path-11457")
+advance(1)
+assert(frame("GUILD"):find("|m=8|", 1, true))
+sync = fresh()
+assert(sync.Start())
+stored["path-11398"] = { source = "local", verified = true, seenAt = now, epochMs = 91000 }
+stored["path-11457"] = { source = "local", verified = true, seenAt = now, epochMs = 57000 }
+sync.Receive("VYF1", "~RR|v=1.0.3|m=8|h=000000", "GUILD", "Customer")
+advance(5)
+assert(frame("GUILD"):match("^~RS|ttl=0|d=11457:57:5:%x%x%x%x$"))
 for _, kind in ipairs({ "RAID", "INSTANCE_CHAT" }) do
     sync = fresh()
     assert(sync.Start())
@@ -205,4 +222,4 @@ advance(5)
 assert(#outbox == 0)
 sync.Request(boat)
 advance(1)
-assert(frame("GUILD"):find("|m=bf7|", 1, true), "still seek corrections for old clocks")
+assert(frame("GUILD"):find("|m=bff|", 1, true), "still seek corrections for old clocks")

@@ -7,8 +7,8 @@ const luaparse = require('luaparse');
 process.chdir(path.join(__dirname, '..'));
 const toc = fs.readFileSync('DockOClock/DockOClock.toc', 'utf8');
 assert.match(toc, /^## Interface: 16001\r?$/m);
-assert.match(toc, /^## OptionalDeps: VoyagerForever\r?$/m);
-assert.match(toc, /^## SavedVariables: DockOClockSightings\r?$/m);
+assert.match(toc, /^## OptionalDeps: VoyagerForever, NauticusClassicResurrected, OneForAll, QuestieDB\r?$/m);
+assert.match(toc, /^## SavedVariables: DockOClockSightings, DockOClockNauticus\r?$/m);
 assert.match(toc, /^## SavedVariablesPerCharacter: DockOClockDB\r?$/m);
 const version = require('../package.json').version;
 assert.equal(toc.match(/^## Version: (\S+)/m)[1], version);
@@ -19,10 +19,16 @@ const sources = toc.split(/\r?\n/).filter(line => line.endsWith('.lua'));
 const scripts = dir => fs.readdirSync(dir).filter(file => file.endsWith('.lua')).sort();
 assert.deepEqual([...sources].sort(), scripts('DockOClock'));
 const suites = scripts('tests');
-const reference = process.env.VOYAGER_SOURCE;
-if (reference) {
-  suites.push('interop/voyager103.lua');
-  luaparse.parse(fs.readFileSync('tests/interop/voyager103.lua', 'utf8'), { luaVersion: '5.1' });
+const references = {
+  'interop/voyager103.lua': process.env.VOYAGER_SOURCE,
+  'interop/nauticus155.lua': process.env.NAUTICUS_SOURCE,
+  'interop/oneforall617.lua': process.env.ONEFORALL_SOURCE,
+  'interop/questiedb.lua': process.env.QUESTIEDB_SOURCE,
+};
+for (const [file, source] of Object.entries(references)) {
+  if (!source) continue;
+  suites.push(file);
+  luaparse.parse(fs.readFileSync(path.join('tests', file), 'utf8'), { luaVersion: '5.1' });
 }
 for (const dir of ['DockOClock', 'tests']) {
   for (const file of scripts(dir)) {
@@ -50,7 +56,7 @@ for (const file of suites) {
     'end',
     ...sources.filter(name => name !== 'Main.lua').map(name =>
       'assert(loadfile("DockOClock/' + name + '"))("DockOClock", ns)'),
-    'local ref = ' + JSON.stringify((reference || '').replaceAll('\\', '/')),
+    'local ref = ' + JSON.stringify((references[file] || '').replaceAll('\\', '/')),
     'local ok, err = xpcall(function() assert(loadfile("tests/' + file + '"))(ns, loadAddon, ref) end, debug.traceback)',
     'if not ok then error(err) end',
   ].join('\n');

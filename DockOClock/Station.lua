@@ -18,11 +18,12 @@ local piers = {
     [ns.Routes.Auberdine.west] = "Auberdine - West",
     [ns.Routes.Auberdine.south] = "Auberdine - South",
 }
-local titleBox = { x = 23, y = 19, w = 218, h = 33, gap = 2 }
 local timeBox = { x = 709, y = 20, w = 95, h = 31, gap = 1.6 }
 local fromBox = { x = 108, y = 3, w = 249, h = 22, gap = 1 }
 local toBox = { x = 370, y = 3, w = 249, h = 22, gap = 1 }
 local statusBox = { x = 632, y = 3, w = 113, h = 22, gap = 1 }
+-- Keep the five timer flaps aligned when a report gains confirmation.
+local tildeBox = { x = 746.5, y = 2, w = 10, h = 24, gap = 0 }
 local timerBox = { x = 758, y = 2, w = 99, h = 24, gap = 1.5 }
 local fields = { "origin", "destination", "status", "clock" }
 
@@ -37,17 +38,11 @@ local swatches, filterChecks = {}, {}
 
 function Station.Init(db)
     settings = db
+    settings.boardView = settings.boardView == "arrivals" and "arrivals" or "departures"
     settings.showUntimed = settings.showUntimed == true
     settings.boardFriendly = settings.boardFriendly ~= false
     settings.boardNeutral = settings.boardNeutral ~= false
     settings.boardHostile = settings.boardHostile == true
-end
-
-local function playerFaction()
-    if not UnitFactionGroup then return end
-    local ok, faction = pcall(UnitFactionGroup, "player")
-    if not ok or (issecretvalue and issecretvalue(faction)) then return end
-    if faction == "Alliance" or faction == "Horde" then return faction end
 end
 
 -- A route without a faction is neutral. While the player's faction is
@@ -128,6 +123,34 @@ local function stopAnimation()
     end
 end
 
+-- The headings share the row artwork. Leave the selected tab underlined
+-- so the current view is clear at small scales and without color cues.
+local function viewTab(view, x)
+    local text = view:upper()
+    local box = { x = x, y = 19, w = #text * 22 - 2, h = 33, gap = 2 }
+    local line = fill(heading.frame, x, 55, box.w, 2, brass[1], brass[2], brass[3])
+    local button = CreateFrame("Button", nil, panel)
+    button:SetPoint("TOPLEFT", panel, "TOPLEFT", x - 6, -12)
+    button:SetSize(box.w + 12, 48)
+    local function draw(hover)
+        local selected = settings.boardView == view
+        local color = selected and brass or hover and ivory or muted
+        ns.Display.Field(heading, view, box, text, color, 0, 0)
+        if selected then line:Show() else line:Hide() end
+    end
+    button:SetScript("OnEnter", function() draw(true) end)
+    button:SetScript("OnLeave", function() draw(false) end)
+    button:SetScript("OnClick", function()
+        if settings.boardView == view then return end
+        settings.boardView = view
+        Station.Refresh()
+    end)
+    button:RegisterForDrag("LeftButton")
+    button:SetScript("OnDragStart", function() panel:StartMoving() end)
+    button:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
+    return draw
+end
+
 local function create()
     panel = CreateFrame("Frame", "DockOClockStation", UIParent)
     panel:Hide()
@@ -148,16 +171,17 @@ local function create()
     cabinet()
     heading = { frame = section("TOPLEFT", 0, TOP), active = {} }
     local head = heading.frame
-    ns.Display.Field(heading, "title", titleBox, "DEPARTURES", brass, 0, 0)
-    fill(head, 261, 21, 1, 28, .49, .37, .21)
-    caption(head, 280, 18, 200, 34, "Dock O’Clock", ivory, "GameFontNormalLarge")
+    heading.drawDepartures = viewTab("departures", 23)
+    heading.drawArrivals = viewTab("arrivals", 259)
+    fill(head, 452, 21, 1, 28, .49, .37, .21)
+    caption(head, 470, 18, 140, 34, "Dock O’Clock", ivory, "GameFontNormalLarge")
     caption(head, 615, 19, 91, 32, "REALM TIME", brass)
     fill(head, 16, 61, WIDTH-32, 1, .49, .37, .21)
     caption(head, 32, 64, 72, 20, "TYPE", brass)
     caption(head, fromBox.x, 64, fromBox.w, 20, "FROM", brass)
     caption(head, toBox.x, 64, toBox.w, 20, "TO", brass)
     caption(head, statusBox.x, 64, statusBox.w, 20, "STATUS", brass)
-    caption(head, timerBox.x, 64, timerBox.w, 20, "DEPARTS IN", brass)
+    heading.timerLabel = caption(head, timerBox.x, 64, timerBox.w, 20, "", brass)
     local closeButton = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
     closeButton:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -20, -19)
     closeButton:SetScript("OnClick", Station.Close)
@@ -226,12 +250,12 @@ local function pad(name)
     return string.format("%-22s", upper)
 end
 
-local function paint(row, trip, now)
+local function paint(row, trip, now, switched)
     local color, state = brass, "SCHEDULED"
     if not trip.seconds then color, state = muted, "NO TIMING"
-    elseif trip.unconfirmed then color, state = muted, "ESTIMATE "
+    elseif trip.arrived then color, state = green, "ARRIVED  "
     elseif trip.boarding then color, state = green, "BOARDING " end
-    local duration = not row.key and OPEN or row.key ~= trip.key and CHANGE or nil
+    local duration = not row.key and OPEN or (switched or row.key ~= trip.key) and CHANGE or nil
     local changed = duration or (row.status.text ~= state and CHANGE or nil)
     if duration then
         local marker = colors[trip.faction] or colors.Neutral
@@ -242,11 +266,12 @@ local function paint(row, trip, now)
             if row[name] then row[name].text = nil end
         end
         ns.Display.Field(row, "origin", fromBox, pad(piers[trip.key] or trip.origin), muted, now, duration)
-        ns.Display.Field(row, "destination", toBox, pad(trip.destination), ivory, now, duration)
+        ns.Display.Field(row, "destination", toBox, pad(piers[trip.arrivalKey] or trip.destination), ivory, now, duration)
     end
-    local clock = trip.seconds and string.format("%s%02d:%02d", trip.unconfirmed and "~" or "",
+    local clock = trip.seconds and string.format("%02d:%02d",
         math.floor(trip.seconds / 60), trip.seconds % 60) or "--:--"
     ns.Display.Field(row, "status", statusBox, state, color, now, changed)
+    ns.Display.Field(row, "tilde", tildeBox, trip.seconds and trip.unconfirmed and "~" or "", color, now, 0)
     ns.Display.Field(row, "clock", timerBox, clock, color, now, duration)
     row.key, row.seconds = trip.key, trip.seconds
     row.frame:Show()
@@ -276,7 +301,16 @@ function Station.Refresh()
         ns.Voyager.RefreshRoutes()
         nextSnapshot = now + 5
     end
-    local all, trips, mine = ns.Departures.List(server, settings.showUntimed), {}, playerFaction()
+    local view = settings.boardView
+    local arrivals = view == "arrivals"
+    local switched = heading.view ~= view
+    if switched then
+        heading.view = view
+        heading.drawDepartures()
+        heading.drawArrivals()
+        heading.timerLabel:SetText(arrivals and "ARRIVES IN" or "DEPARTS IN")
+    end
+    local all, trips, mine = ns.Departures.List(server, settings.showUntimed, arrivals), {}, ns.Routes.PlayerFaction()
     for _, trip in ipairs(all) do
         if wanted(trip, mine) then trips[#trips + 1] = trip end
     end
@@ -289,10 +323,10 @@ function Station.Refresh()
     resize(TOP + FOOT + (#trips > 0 and #trips or 3)*PITCH)
     if #trips == 0 then
         if #all > 0 then
-            emptyTitle:SetText("No departures match the board filters")
+            emptyTitle:SetText("No " .. view .. " match the board filters")
             emptyHint:SetText("Tick Friendly, Neutral or Hostile below to show more routes.")
         else
-            emptyTitle:SetText("No departures recorded yet")
+            emptyTitle:SetText("No " .. view .. " recorded yet")
             emptyHint:SetText("Stand still on deck through departure or receive a timing from another player.")
         end
         empty:Show()
@@ -305,12 +339,19 @@ function Station.Refresh()
     ns.Display.Field(heading, "clock", timeBox, clock, brass, now, not heading.clock and 0 or nil)
     local paths, count, timed = {}, 0, 0
     local opening, changed, tick = false, false, false
+    local nextSeconds
+    local moving = next(heading.active) ~= nil
     for i, trip in ipairs(trips) do
         local row = rows[i] or newRow(i)
         rows[i] = row
-        -- Only the next departure drives the station's single audible clock.
-        if i == 1 and trip.seconds and row.seconds ~= trip.seconds then tick = true end
-        local roll = paint(row, trip, now)
+        -- Arrived vessels hold at zero. Tick the first running clock.
+        if not nextSeconds and trip.seconds and trip.seconds > 0 then
+            nextSeconds = trip.seconds
+            tick = row.seconds ~= nextSeconds
+        end
+        local roll = paint(row, trip, now, switched)
+        -- A timing correction can flip a lower clock between top-row ticks.
+        if not moving and next(row.active) then moving = true end
         if roll == OPEN then opening = true elseif roll == CHANGE then changed = true end
         if trip.seconds then timed = timed + 1 end
         if not paths[trip.path] then paths[trip.path], count = true, count+1 end
@@ -323,18 +364,18 @@ function Station.Refresh()
             row.frame:Hide()
         end
     end
-    local total = settings.showUntimed and (timed .. "/" .. #trips .. " timed") or (#trips .. " departures")
+    local total = settings.showUntimed and (timed .. "/" .. #trips .. " timed") or (#trips .. " " .. view)
     countText:SetText(string.format("%s  ·  %d %s", total, count, count == 1 and "route" or "routes"))
     if opening or changed then
         heading.quietUntil = now + (opening and OPEN or CHANGE)
         heading.tickAt, heading.tickSeconds = nil, nil
         ns.Audio.Play(heading, opening and "opening" or "change")
     elseif tick and now >= (heading.quietUntil or 0) then
-        heading.tickAt, heading.tickSeconds = now + .123, trips[1].seconds
-    elseif timed == 0 then
+        heading.tickAt, heading.tickSeconds = now + .123, nextSeconds
+    elseif not nextSeconds then
         heading.tickAt, heading.tickSeconds = nil, nil
     end
-    if opening or changed or tick or next(heading.active) then panel:SetScript("OnUpdate", advance) end
+    if moving or heading.tickAt then panel:SetScript("OnUpdate", advance) end
 end
 
 function Station.Close()

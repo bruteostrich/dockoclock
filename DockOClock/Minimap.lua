@@ -35,8 +35,8 @@ local function showTooltip(self)
     if self.dragging or not GameTooltip then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Dock O’Clock", 1, 0.82, 0)
-    GameTooltip:AddLine("Left-click to toggle the departure board.", 1, 1, 1)
-    GameTooltip:AddLine("Right-click for board size and sound settings.", 1, 1, 1)
+    GameTooltip:AddLine("Left-click for departures and arrivals.", 1, 1, 1)
+    GameTooltip:AddLine("Right-click for board visibility, size and sound.", 1, 1, 1)
     GameTooltip:AddLine("Drag to move around the minimap.", 0.75, 0.75, 0.75)
     GameTooltip:Show()
 end
@@ -61,6 +61,23 @@ function Launcher.Init(settings, toggle)
     icon:SetSize(22, 22)
     icon:SetPoint("CENTER")
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- TrackingBorder is decorative. Clip both layers to the watch face,
+    -- leaving the rim and hover glow outside the mask.
+    local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+    if button.CreateMaskTexture and icon.AddMaskTexture then
+        local mask = button:CreateMaskTexture()
+        mask:SetAllPoints(icon)
+        mask:SetTexture(circle, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        icon:AddMaskTexture(mask)
+        background:AddMaskTexture(mask)
+    elseif icon.SetMask then
+        icon:SetMask(circle)
+        background:SetMask(circle)
+    else
+        -- Keep even the diagonals inside the rim on clients without masks.
+        icon:SetSize(16, 16)
+        background:SetSize(20, 20)
+    end
     local border = button:CreateTexture(nil, "OVERLAY")
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     border:SetSize(54, 54)

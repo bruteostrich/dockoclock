@@ -28,7 +28,7 @@ local function advance(t)
 end
 
 local events, db = {}, {}
-local vf = { Database = {}, version = "1.0.3", Emit = noop, On = noop }
+local vf = { Database = {}, L = {}, version = "1.0.3", Emit = noop, On = noop }
 function vf:RegisterGameEvent(event, fn) events[event] = fn end
 function vf:GetPlayerFullName() return "Sailor-Realm" end
 function vf:GetRulesetKey() return "NORMAL" end
@@ -92,7 +92,7 @@ for id, path in pairs(ns.Paths) do
         end
     end
 end
-assert(stops == 23)
+assert(stops == 25)
 
 -- Voyager's real local calibration -> guild packet -> Dock O'Clock.
 db, mailbox, jobs = {}, {}, {}
@@ -232,16 +232,148 @@ for i, key in ipairs(ns.Routes.BoardKeys(12656)) do
     assert(row.state.age == (i == 2 and 7 * 86400 or 0))
 end
 
--- The real service calls the Zephras Isle end Valanaar Skydocks.
-local sky = "airship-zephras-dalaran"
+-- The two Menethil piers and the return ship from Theramore.
+db["path-292"] = { epochMs = 66000, seenAt = seconds, tier = 1, verified = true }
+for _, entry in ipairs({
+    {12657, "boat-menethil-southshore", "a", "Southshore", "path-11167"},
+    {12658, "boat-menethil-theramore", "a", "Theramore", "path-292"},
+    {12716, "boat-menethil-theramore", "b", "Menethil Harbor", "path-292"},
+}) do
+    function VoyagerForeverAPI:GetLocalDepartures()
+        return { { id = entry[2], side = entry[3], kind = "boat", distanceYards = 27 } }
+    end
+    local row = assert(ns.Voyager.Read({}, GetTime())[ns.Routes.ByCreature[entry[1]]])
+    assert(row.destination == entry[4] and row.state.routeId == entry[5] and row.state.seconds)
+end
+
+-- Both real services name their separate island docks Valanaar Skydocks.
 db["path-11398"] = { epochMs = 91000, seenAt = seconds, tier = 2, verified = true }
-for _, npc in ipairs({ 256306, 275269 }) do
-    local key = ns.Routes.ByCreature[npc]
-    local direction = npc == 256306 and "b" or "a"
+db["path-11457"] = { epochMs = 57000, seenAt = seconds, tier = 2, verified = true }
+for _, entry in ipairs({
+    {256306, "airship-zephras-dalaran", "b", "Zephras Isle", "path-11398"},
+    {275269, "airship-zephras-dalaran", "a", "Dalaran", "path-11398"},
+    {262502, "airship-zephras-mulgore", "b", "Zephras Isle", "path-11457"},
+    {275270, "airship-zephras-mulgore", "a", "Mulgore", "path-11457"},
+}) do
+    local npc, sky, direction, destination, path = entry[1], entry[2], entry[3], entry[4], entry[5]
+    local key = assert(ns.Routes.ByCreature[npc])
+    assert(key == sky .. ":" .. direction)
     function VoyagerForeverAPI:GetLocalDepartures()
         return { { id = sky, side = direction, kind = "airship", distanceYards = 25 } }
     end
     local row = assert(ns.Voyager.Read({}, GetTime())[key])
-    assert(row.destination == (npc == 256306 and "Zephras Isle" or "Dalaran"))
-    assert(row.state.routeId == "path-11398" and row.state.seconds)
+    assert(row.destination == destination and row.state.routeId == path and row.state.seconds)
+    assert(ns.Ledger.Get(path).epochMs == db[path].epochMs)
+end
+
+-- Voyager's local list can omit both Horde Skycutter stops on Alliance.
+for _, entry in ipairs({
+    {275270, 1974.3, 1001.6, 2991, "Mulgore", "a"},
+    {262502, -785.3, 369.3, 1, "Zephras Isle", "b"},
+}) do
+    local npc, x, y, map, destination, side = table.unpack(entry)
+    local key = ns.Routes.ByCreature[npc]
+    function UnitPosition() return x, y, 0, map end
+    function VoyagerForeverAPI:GetLocalDepartures() return {} end
+    local visitor = assert(ns.Voyager.Read({}, GetTime())[key])
+    assert(visitor.destination == destination and visitor.state.routeId == "path-11457" and visitor.state.seconds)
+    function VoyagerForeverAPI:GetLocalDepartures()
+        return { { id = "airship-zephras-mulgore", side = side, kind = "airship", statusColor = "cyan", distanceYards = 4 } }
+    end
+    assert(not ns.Voyager.Read({}, GetTime())[key], "rider received the Skycutter fallback")
+end
+
+-- Run Voyager's actual faction filter at Grom'gol. Its public timetable
+-- still provides both departure times to an Alliance visitor.
+local gx, gy = -12430, 211
+function UnitFactionGroup() return "Alliance" end
+function UnitPosition() return gx, gy, 0, 0 end
+env.UnitPosition, env.UnitFactionGroup = UnitPosition, UnitFactionGroup
+VoyagerForeverAPI.GetLocalDepartures = provider.GetLocalDepartures
+for _, row in ipairs(VoyagerForeverAPI:GetLocalDepartures()) do
+    assert(not row.id:find("gromgol"))
+end
+local org, uc = ns.Routes.ByCreature[3149], ns.Routes.ByCreature[12137]
+db["path-285"] = { epochMs = 24000, seenAt = seconds, tier = 2, verified = true }
+db["path-301"] = { epochMs = 41000, seenAt = seconds, tier = 2, verified = true }
+local both = ns.Voyager.Read({}, GetTime())
+assert(both[org].destination == "Orgrimmar" and both[org].state.seconds)
+assert(both[uc].destination == "Undercity" and both[uc].state.seconds)
+function VoyagerForeverAPI:GetLocalDepartures()
+    return {
+        {id = both[org].id, kind = "zeppelin", side = "b", distanceYards = 116},
+        {id = both[uc].id, kind = "zeppelin", side = "b", distanceYards = 3, statusColor = "cyan"},
+    }
+end
+assert(not next(ns.Voyager.Read(both, GetTime())))
+VoyagerForeverAPI.GetLocalDepartures = provider.GetLocalDepartures
+gx = -13000
+assert(not next(ns.Voyager.Read(both, GetTime())))
+
+-- Ask Voyager for real local rows at Nessa, well beyond the ship radius.
+function UnitPosition() return 8694.07, 950.01, 0, 1 end
+env.UnitPosition = UnitPosition
+local localRows = VoyagerForeverAPI:GetLocalDepartures()
+assert(#localRows == 1 and localRows[1].id == "boat-auberdine-ruttheran" and localRows[1].side == "b")
+local village = assert(ns.Voyager.Read({}, GetTime())[ns.Routes.ByCreature[10118]])
+assert(village.destination == "Auberdine" and village.side == "b" and village.distanceYards > 170)
+assert(village.state.routeId == "path-293" and village.state.seconds)
+
+-- At the north pier Voyager lists both Menethil departures. Only the
+-- Theramore screen row should reach this far from the south pier.
+vf.L.CIRCUIT_FMT = "%s via %s"
+function UnitPosition() return -3720.63, -596.35, 0, 0 end
+env.UnitPosition = UnitPosition
+local menethil = ns.Voyager.Read({}, GetTime())
+local southBoat = assert(menethil[ns.Routes.ByCreature[12658]])
+assert(southBoat.screenOnly and southBoat.destination == "Theramore" and southBoat.state.seconds)
+assert(southBoat.distanceYards > 180 and southBoat.distanceYards < 190)
+assert(not menethil[ns.Routes.ByCreature[12657]].screenOnly)
+
+-- At the opposite ship Don Pompa is 184.87 yards away. Voyager only
+-- supplies the 196-yard distance between ships.
+function UnitPosition() return -3905.2, -585.8, 0, 0 end
+env.UnitPosition = UnitPosition
+local opposite = ns.Voyager.Read({}, GetTime())
+local northBoat = assert(opposite[ns.Routes.ByCreature[12657]])
+assert(northBoat.screenOnly and northBoat.destination == "Southshore" and northBoat.state.seconds)
+assert(northBoat.distanceYards == 196)
+assert(not opposite[ns.Routes.ByCreature[12658]].screenOnly)
+
+-- The next leg leaves Southshore. Voyager measures from the vessel,
+-- about 40 yards beyond Raul on the approach from town.
+local townDistance = 116
+function UnitPosition() return -1062.19 + townDistance, -555.41, 0, 0 end
+env.UnitPosition = UnitPosition
+local raul = ns.Routes.ByCreature[276316]
+assert(not ns.Voyager.Read({}, GetTime())[raul])
+townDistance = 115
+local town = ns.Voyager.Read({}, GetTime())
+assert(town[raul].destination == "Auberdine" and town[raul].screenOnly)
+assert(town[raul].distanceYards > 150 and town[raul].state.seconds)
+townDistance = 130
+assert(ns.Voyager.Read(town, GetTime())[raul].screenOnly)
+townDistance = 131
+assert(not ns.Voyager.Read(town, GetTime())[raul])
+
+-- On the southern approach to Undercity, both platforms are about
+-- 150 yards away. Voyager lists them for Horde and omits them for Alliance.
+function UnitPosition() return 1910, 265, 0, 0 end
+env.UnitPosition = UnitPosition
+db["path-302"] = { epochMs = 53000, seenAt = seconds, tier = 2, verified = true }
+for _, faction in ipairs({"Horde", "Alliance"}) do
+    function UnitFactionGroup() return faction end
+    env.UnitFactionGroup = UnitFactionGroup
+    local listed = {}
+    for _, row in ipairs(VoyagerForeverAPI:GetLocalDepartures()) do
+        listed[row.id .. ":" .. row.side] = true
+    end
+    local departures = ns.Voyager.Read({}, GetTime())
+    for npc, destination in pairs({[9566] = "Orgrimmar", [3150] = "Grom'gol"}) do
+        local key = ns.Routes.ByCreature[npc]
+        assert((listed[key] == true) == (faction == "Horde"))
+        local row = assert(departures[key])
+        assert(row.screenOnly and row.destination == destination and row.state.seconds)
+        assert(row.distanceYards > 145 and row.distanceYards <= 160)
+    end
 end

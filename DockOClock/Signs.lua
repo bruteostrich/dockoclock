@@ -2,10 +2,8 @@ local _, ns = ...
 local Signs = {}
 ns.Signs = Signs
 
--- Player-placed signs. Each one puts a departure board for a chosen stop
--- over an NPC anywhere in the world. A sign follows every NPC with that
--- creature ID, or only one individual spawn when the player asks for it
--- (for example one guard among many that share an ID).
+-- A missing GUID never authorizes a creature-wide sign. A pier sign
+-- can follow one visible Sentinel at its post across spawn changes.
 local list, settings = {}, nil
 local cache, version = {}, 0
 local stops
@@ -58,24 +56,106 @@ local function displayKey(sign)
     return "sign" .. sign.id .. "|" .. sign.stop
 end
 
-local byKey = {}
+-- Earlier /sign choices on the two piers have no "pier" field. Recognize
+-- their departure without converting them into /bind records.
+local pierFor, automatic = {}, {}
+for pier, stop in pairs(ns.Routes.Auberdine) do
+    -- Each guard needs its own frame even when Thamarian is in view.
+    pierFor[stop], automatic[pier] = pier, { "sentinel:" .. pier }
+end
+local selectedPier, selectedGUID, selectedSign
+
+function Signs.SentinelPier(sign)
+    if sign.npc == 6086 and not sign.all then return pierFor[sign.stop] end
+end
+
+function Signs.SelectSentinel(pier, guid, sign)
+    if selectedPier == pier and selectedGUID == guid and selectedSign == sign then return end
+    selectedPier, selectedGUID, selectedSign = pier, guid, sign
+    for unit, entry in pairs(cache) do
+        if entry.id == 6086 then cache[unit] = nil end
+    end
+end
+
+function Signs.SentinelChoice()
+    return selectedPier, selectedGUID
+end
+
+-- The west departure can be bound at the ship or, by explicit placement,
+-- on the junction guard. Keep those two physical locations distinct.
+local function anchorPost(pier, point)
+    local posts = ns.Routes.SentinelPosts
+    if ns.Routes.NearPost(point, posts[pier], 10) then return pier end
+    if pier == "west" and ns.Routes.NearPost(point, posts.junction, 10) then return "junction" end
+end
+
+-- A saved binding to another NPC replaces the automatic sentinel. Keep
+-- explicitly wide signs and unrelated custom signs on their original rules.
+function Signs.SentinelPost(post, active, guid)
+    local pier = post == "junction" and "west" or post
+    local key = ns.Routes.Auberdine[pier]
+    if not active[key] then return end
+    local preferred
+    for _, sign in ipairs(list) do
+        if sign.pier == pier and sign.npc ~= 6086 then return end
+        if sign.npc == 6086 and sign.stop == key then
+            if sign.all then return end
+            if sign.pier or not preferred then preferred = sign end
+        elseif sign.guid == guid and Signs.SentinelPier(sign) then
+            -- A guard explicitly picked for another pier cannot stand in here.
+            return
+        end
+    end
+    if not preferred and (pier == "west" or settings.hiddenPiers[pier]) then return end
+    -- Older builds discarded placements at the west ship. A binding
+    -- without coordinates belongs to that pier, never the junction.
+    local anchor = preferred and preferred.anchor
+    local boundPost = anchor and anchorPost(pier, anchor)
+    if post ~= (boundPost or pier) then return end
+    -- A distant placement or a stop changed in Settings must not pull
+    -- the chosen guard's board toward a different pier.
+    return boundPost and anchor or ns.Routes.SentinelPosts[post], preferred, pier
+end
+
+local byKey, anchors = {}, {}
 local function reindex()
-    byKey = {}
-    for _, sign in ipairs(list) do byKey[displayKey(sign)] = sign.stop end
+    byKey, anchors = {}, {}
+    Signs.SelectSentinel()
+    for pier, keys in pairs(automatic) do byKey[keys[1]] = ns.Routes.Auberdine[pier] end
+    for _, sign in ipairs(list) do
+        -- Editing a binding to show another stop makes it a custom sign.
+        -- Also repair older saves where a previous edit left a stale tag.
+        if sign.pier ~= nil and ns.Routes.Auberdine[sign.pier] ~= sign.stop then sign.pier = nil end
+        if sign.all or not ns.Routes.ValidPosition(sign.anchor) then sign.anchor = nil end
+        local key = displayKey(sign)
+        byKey[key], anchors[key] = sign.stop, sign.anchor
+    end
     changed()
 end
 
 function Signs.Init(db)
     settings = db
+    if type(db.hiddenPiers) ~= "table" then db.hiddenPiers = {} end
     if type(db.signs) ~= "table" then db.signs = {} end
     list = db.signs
     if type(db.signSeq) ~= "number" then db.signSeq = 0 end
-    -- Drop entries that no longer name a known stop or NPC.
+    local removed = 0
+    -- Older builds didn't save the target for a default sign. There is
+    -- no safe way to pick that individual from other NPCs with the same ID.
     for i = #list, 1, -1 do
         local sign = list[i]
         if type(sign) ~= "table" or type(sign.npc) ~= "number" or not ns.Standalone.Stop(sign.stop) then
             table.remove(list, i)
-        elseif type(sign.id) ~= "number" then
+        elseif sign.all ~= true and (type(sign.guid) ~= "string" or sign.guid == "") then
+            table.remove(list, i)
+            removed = removed + 1
+        else
+            if type(sign.id) == "number" then db.signSeq = math.max(db.signSeq, sign.id) end
+            if sign.all == true then sign.guid, sign.pier = nil, nil end
+        end
+    end
+    for _, sign in ipairs(list) do
+        if type(sign.id) ~= "number" then
             db.signSeq = db.signSeq + 1
             sign.id = db.signSeq
         end
@@ -85,15 +165,16 @@ function Signs.Init(db)
         for _, pier in ipairs({ "south", "west", "north" }) do
             local guid = db.sentinels[pier]
             local key = ns.Routes.Auberdine[pier]
-            if type(guid) == "string" and key then
+            if type(guid) == "string" and guid ~= "" and key then
                 db.signSeq = db.signSeq + 1
                 list[#list + 1] = { id = db.signSeq, npc = 6086, guid = guid, stop = key,
-                    name = "Auberdine Sentinel", zone = "Darkshore" }
+                    pier = pier, name = "Auberdine Sentinel", zone = "Darkshore" }
             end
         end
     end
     db.sentinels = nil
     reindex()
+    return removed
 end
 
 function Signs.List()
@@ -110,35 +191,83 @@ function Signs.StopOf(key)
     return byKey[key] or byKey[key:match("^(sign.-)@") or ""]
 end
 
--- Stable list of display keys for one nameplate. Mapped attendant boards
--- come first, so a sign added to an attendant stacks above its own board.
--- A sign for every NPC with an ID gets one board per nameplate.
+-- Only consider signs already matched to this nameplate. A single NPC
+-- can carry several rows, but they should all scale from the same point.
+function Signs.BoardPosition(keys, player)
+    if not player then return end
+    local fallback
+    for _, key in ipairs(keys) do
+        local anchor = anchors[key]
+        if anchor and ns.Routes.NearPost(anchor, player, ns.Routes.EXIT) then
+            if anchor.source == "questie" then return anchor end
+            fallback = fallback or anchor
+        end
+    end
+    return fallback
+end
+
+-- QuestieDB Forever lists one stationary Myizz Luckycatch at 27.46, 77.11
+-- in Booty Bay. Recognize that same NPC after a login or layer change.
+-- Only verified single-spawn NPCs belong here, never guards or patrols.
+local uniqueMap = { [2834] = 1434 }
+local function atUniqueSpawn(id)
+    local map = uniqueMap[id]
+    if not map or not C_Map or not C_Map.GetBestMapForUnit then return false end
+    local ok, here = pcall(C_Map.GetBestMapForUnit, "player")
+    return ok and not secret(here) and here == map
+end
+
+local function covers(sign, id, guid, unique)
+    if sign.npc ~= id then return false end
+    if sign.all == true then return true end
+    if not sign.guid or not guid then return false end
+    if selectedPier and Signs.SentinelPier(sign) == selectedPier then
+        return sign == selectedSign and guid == selectedGUID
+    end
+    return sign.guid == guid or (unique and not sign.pier)
+end
+
+-- One board per stop on this nameplate. Keep overlapping records for
+-- removal, but prefer a built-in board, then a specific sign, then "all".
 function Signs.Keys(id, guid, base, unit)
-    if type(id) ~= "number" then return base end
+    if id == 6086 and selectedPier and guid and guid == selectedGUID and not selectedSign then
+        base = automatic[selectedPier]
+    end
+    if type(id) ~= "number" or #list == 0 then return base end
     unit = unit or ""
-    local cacheKey = id .. "|" .. (guid or "") .. "|" .. unit
-    local entry = cache[cacheKey]
-    if entry == nil then
-        local keys = {}
-        if base then for _, k in ipairs(base) do keys[#keys + 1] = k end end
-        local any = false
-        for _, sign in ipairs(list) do
-            if sign.npc == id and (not sign.guid or sign.guid == guid) then
-                keys[#keys + 1] = displayKey(sign) .. (sign.guid and "" or ("@" .. unit))
-                any = true
+    -- Cache one owner per token, including when a token moves to a twin.
+    local entry, unique = cache[unit], atUniqueSpawn(id)
+    if entry and entry.id == id and entry.guid == guid and entry.base == base
+        and entry.unique == unique then return entry.keys end
+    local keys, slots
+    for _, sign in ipairs(list) do
+        if covers(sign, id, guid, unique) then
+            if not keys then
+                keys, slots = {}, {}
+                if base then
+                    for i, key in ipairs(base) do keys[i], slots[byKey[key] or key] = key, i end
+                end
+            end
+            local slot = slots[sign.stop]
+            if not slot then
+                slots[sign.stop] = #keys + 1
+                keys[#keys + 1] = displayKey(sign) .. (sign.all == true and ("@" .. unit) or "")
+            elseif sign.all ~= true and keys[slot]:find("@", 1, true) then
+                -- Only an "all" key has a nameplate suffix.
+                keys[slot] = displayKey(sign)
             end
         end
-        entry = any and keys or false
-        cache[cacheKey] = entry
     end
-    return entry or base
+    if keys and base and #keys == #base then keys = base end
+    cache[unit] = { id = id, guid = guid, base = base, unique = unique, keys = keys or base }
+    return keys or base
 end
 
 -- Signs that match this exact unit, for diagnostics and removal.
 function Signs.ForUnit(id, guid)
-    local found = {}
+    local found, unique = {}, atUniqueSpawn(id)
     for i, sign in ipairs(list) do
-        if sign.npc == id and (not sign.guid or sign.guid == guid) then found[#found + 1] = i end
+        if covers(sign, id, guid, unique) then found[#found + 1] = i end
     end
     return found
 end
@@ -157,20 +286,22 @@ end
 
 -- Build board rows for signed stops that the dock reader did not return.
 -- These use the saved route timing, the same as the station board.
+function Signs.SavedRow(key, previous, now, server)
+    local info = ns.Standalone.Stop(key)
+    local row = { destination = info.destination }
+    local record = ns.Standalone.Record(info.path)
+    if record then
+        ns.Standalone.Apply(row, key, previous, now, server, record)
+    else
+        row.state = ns.Timing.Evaluate(nil, now, key)
+    end
+    return row
+end
+
 function Signs.Remote(active, previous, now, server)
     local rows = {}
     for _, key in ipairs(Signs.StopKeys()) do
-        if not active[key] then
-            local info = ns.Standalone.Stop(key)
-            local row = { destination = info.destination }
-            local record = ns.Ledger.Get(info.path)
-            if record then
-                ns.Standalone.Apply(row, key, previous[key], now, server, record)
-            else
-                row.state = ns.Timing.Evaluate(nil, now, key)
-            end
-            rows[key] = row
-        end
+        if not active[key] then rows[key] = Signs.SavedRow(key, previous[key], now, server) end
     end
     return rows
 end
@@ -216,38 +347,116 @@ end
 
 local function describe(sign)
     local who = sign.name or ("NPC " .. sign.npc)
-    if sign.guid then who = who .. " (this one only)" end
+    local pier = Signs.SentinelPier(sign)
+    if pier then
+        who = who .. " · one guard at the " .. pier .. " pier"
+    else
+        who = who .. (sign.all == true and " (every one)" or " (this one only)")
+        if sign.pier then who = who .. " · " .. sign.pier .. " pier" end
+    end
     return who .. " shows " .. Signs.StopText(sign.stop)
 end
 Signs.Describe = describe
 
+-- QuestieDB lists spawn points by creature ID. Use the player's position
+-- to distinguish nearby copies once, when the sign is placed.
+local function capturePosition(id)
+    local x, y, map = ns.Routes.PlayerPosition()
+    if not x or map < 0 then return end
+    local player = {x = x, y = y, map = map, source = "player"}
+    if ns.WorldLandmarks and ns.WorldLandmarks.NearestSpawn then
+        local ok, point = pcall(ns.WorldLandmarks.NearestSpawn, id, player)
+        if ok and point then return point end
+    end
+    return player
+end
+
+local function locationMessage(anchor)
+    if not anchor then return "" end
+    if anchor.source == "questie" then return " Saved the nearest QuestieDB spawn." end
+    return " Saved your position."
+end
+
 -- Add or change the sign on the targeted NPC.
-function Signs.Place(stop, only, target)
+function Signs.Place(stop, all, target, pier)
     local id, guid, name, zone = target.id, target.guid, target.name, target.zone
     if not id then return "Target an NPC first." end
-    if only and not guid then return "This NPC's individual ID is unavailable. Try again outside combat." end
-    for _, sign in ipairs(list) do
-        local same = sign.npc == id and ((only and sign.guid == guid) or (not only and not sign.guid))
-        if same and sign.stop == stop then return "This NPC already shows " .. Signs.StopText(stop) .. "." end
+    if not ns.Standalone.Stop(stop) then return "Unknown stop. See /doclock stops." end
+    if pier and ns.Routes.Auberdine[pier] ~= stop then return "Choose north, west or south." end
+    all = all == true and not pier
+    if all then
+        guid = nil
+    elseif type(guid) ~= "string" or guid == "" then
+        return "This NPC's individual ID is unavailable. Try again outside combat."
     end
+    local binding, unique = nil, atUniqueSpawn(id)
+    local post = id == 6086 and not all and pierFor[stop]
+    local anchor = not all and capturePosition(id) or nil
+    local atPost = post and anchorPost(post, anchor)
+    for i, sign in ipairs(list) do
+        -- At a verified post, /sign and /bind on the same pair of guards
+        -- update one preference, whichever command the player used first.
+        if atPost and sign.npc == 6086 and sign.pier == post then pier = post end
+        if pier and sign.pier == pier then binding = i end
+        if atPost and not binding and not sign.pier and Signs.SentinelPier(sign) == post then
+            binding = i
+        end
+        if sign.stop == stop and (post and sign.guid == guid or not post and covers(sign, id, guid, unique))
+            and sign.npc == id and sign.pier == pier
+            and (sign.all == true) == all then
+            if anchor then
+                sign.anchor = anchor
+                reindex()
+            end
+            return "This NPC already shows " .. Signs.StopText(stop) .. "." .. locationMessage(anchor)
+        end
+    end
+    -- Replace only the prior binding, after validating the new target.
+    -- A manual sign for this departure can belong to another NPC.
     settings.signSeq = settings.signSeq + 1
-    local sign = { id = settings.signSeq, npc = id, guid = only and guid or nil, stop = stop,
-        name = name, zone = zone }
-    list[#list + 1] = sign
+    local sign = { id = settings.signSeq, npc = id, guid = guid, all = all or nil,
+        stop = stop, pier = pier, name = name, zone = zone, anchor = anchor }
+    if post then settings.hiddenPiers[post] = nil end
+    list[binding or (#list + 1)] = sign
     reindex()
-    return "Sign added. " .. describe(sign) .. "."
+    return "Sign added. " .. describe(sign) .. "." .. locationMessage(anchor)
 end
 
 function Signs.Remove(index)
     local sign = list[index]
     if not sign then return end
+    local pier = sign.pier or Signs.SentinelPier(sign)
+    if pier then settings.hiddenPiers[pier] = true end
     table.remove(list, index)
     reindex()
     return sign
 end
 
+function Signs.Unbind(pier)
+    -- Leave separately placed signs intact when removing a /bind override.
+    local removed, inferred
+    for i = #list, 1, -1 do
+        if list[i].pier == pier then
+            Signs.Remove(i)
+            removed = true
+        elseif Signs.SentinelPier(list[i]) == pier then
+            inferred = i
+        end
+    end
+    if removed or pier == "west" then return removed end
+    if inferred then return Signs.Remove(inferred) end
+    if settings.hiddenPiers[pier] then return false end
+    settings.hiddenPiers[pier] = true
+    changed()
+    return true
+end
+
 function Signs.Clear()
-    for i = #list, 1, -1 do list[i] = nil end
+    for i = #list, 1, -1 do
+        local pier = list[i].pier or Signs.SentinelPier(list[i])
+        if pier then settings.hiddenPiers[pier] = true end
+        list[i] = nil
+    end
     reindex()
 end
 
@@ -273,7 +482,8 @@ end
 -- Read the target's creature ID, spawn GUID, name and zone.
 function Signs.Target(unit)
     unit = unit or "target"
-    local target = { id = ns.Plates.CreatureID(unit), guid = ns.Plates.CreatureGUID(unit) }
+    local id = ns.Plates.CreatureID(unit)
+    local target = { id = id, guid = ns.Plates.CreatureGUID(unit, id) }
     if UnitName then
         local ok, name = pcall(UnitName, unit)
         if ok and not secret(name) and type(name) == "string" then target.name = name end

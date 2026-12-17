@@ -1,5 +1,7 @@
 local ns = ...
 local button, resized, shape, px, py
+local masks = "texture"
+local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local frames, departures, settings = 0, 0, 0
 local function toggle() departures = departures + 1 end
 function ns.Options.Open() settings = settings + 1 end
@@ -8,16 +10,36 @@ local function noop() end
 function CreateFrame(kind, name, parent)
     assert(kind == "Button" and name == "DockOClockMinimapButton" and parent == Minimap)
     frames = frames + 1
-    button = { SetSize = noop, SetFrameStrata = noop, SetClampedToScreen = noop, ClearAllPoints = noop }
+    button = { SetFrameStrata = noop, SetClampedToScreen = noop, ClearAllPoints = noop }
+    function button:SetSize(w, h) assert(w == 32 and h == 32) end
     button.parent = parent
     function button:GetParent() return self.parent end
     function button:SetFrameLevel(level) self.level = level end
     function button:RegisterForClicks(a, b) assert(a == "LeftButtonUp" and b == "RightButtonUp") end
     function button:RegisterForDrag(key) assert(key == "LeftButton") end
     function button:SetHighlightTexture(path) self.highlight = path end
+    if masks == "texture" then
+        function button:CreateMaskTexture()
+            local mask = {}
+            function mask:SetAllPoints(owner) self.owner = owner end
+            function mask:SetTexture(path, h, v)
+                assert(h == "CLAMPTOBLACKADDITIVE" and v == h)
+                self.path = path
+            end
+            return mask
+        end
+    end
     function button:CreateTexture(_, layer)
-        local texture = { SetSize = noop, SetPoint = noop, SetTexCoord = noop }
-        function texture:SetTexture(path) button[layer] = path end
+        local texture = { SetTexCoord = noop }
+        button[layer] = texture
+        function texture:SetPoint(point) self.point = point end
+        function texture:SetSize(w, h) self.width, self.height = w, h end
+        function texture:SetTexture(path) self.path = path end
+        if masks == "texture" then
+            function texture:AddMaskTexture(mask) self.mask = mask end
+        elseif masks == "legacy" then
+            function texture:SetMask(path) self.mask = path end
+        end
         return texture
     end
     function button:SetPoint(point, relative, other, x, y)
@@ -43,7 +65,11 @@ function Minimap:HookScript(script, fn) assert(script == "OnSizeChanged"); resiz
 function GetCursorPosition() return px, py end
 assert(ns.Minimap.Init(db, toggle) and ns.Minimap.Init(db, toggle))
 assert(frames == 1 and db.minimapAngle == 45 and button.level > 5)
-assert(button.ARTWORK:find("PocketWatch") and button.OVERLAY:find("TrackingBorder") and button.highlight)
+local face, backing, rim = button.ARTWORK, button.BACKGROUND, button.OVERLAY
+assert(face.path:find("PocketWatch") and rim.path:find("TrackingBorder") and button.highlight)
+assert(face.point == "CENTER" and face.width == 22 and face.height == 22)
+assert(face.mask.path == circle and face.mask.owner == face)
+assert(backing.mask == face.mask and not rim.mask)
 near(button.x, 94 / math.sqrt(2))
 near(button.y, button.x)
 assert(not button.OnUpdate and button.PLAYER_ENTERING_WORLD and button.UI_SCALE_CHANGED)
@@ -102,8 +128,10 @@ assert(departures == 2)
 
 -- Reloading restores the saved position even after a minimap shape change.
 shape = "ROUND"
+masks = "legacy"
 assert(loadfile("DockOClock/Minimap.lua"))("DockOClock", ns)
 assert(ns.Minimap.Init(db, toggle))
+assert(button.ARTWORK.mask == circle and button.BACKGROUND.mask == circle and not button.OVERLAY.mask)
 near(button.x, -124)
 near(button.y, 0)
 button:OnDragStart()
@@ -113,6 +141,8 @@ button.parent = {}
 Minimap.width = 400
 resized()
 near(button.x, -124)
+masks = nil
 assert(loadfile("DockOClock/Minimap.lua"))("DockOClock", ns)
 local fresh = { minimapAngle = 0/0 }
 assert(ns.Minimap.Init(fresh, toggle) and fresh.minimapAngle == 185)
+assert(button.ARTWORK.width == 16 and button.ARTWORK.height == 16 and button.BACKGROUND.width == 20)

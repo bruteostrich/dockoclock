@@ -1,9 +1,13 @@
 local _, ns = ...
 local Options = {}
 ns.Options = Options
-local db, category, refresh, sizeChanged
+local db, category, refresh, sizeChanged, visibilityChanged
 local MIN_SIZE, MAX_SIZE, SIZE_STEP = 50, 150, 5
-local SIGN_ROWS, SIGN_TOP, SIGN_PITCH = 5, 500, 28
+local SIGN_ROWS, SIGN_TOP, SIGN_PITCH = 5, 440, 28
+local SIGN_HEADER = SIGN_TOP - 50
+local visibilityKeys = {
+    dockmasters = "showDockmasters", screen = "showDockBoard", factions = "showAllFactions",
+}
 
 local function sizePercent(value)
     if type(value) == "number" and value >= MIN_SIZE and value <= MAX_SIZE then
@@ -22,10 +26,25 @@ local function apply(enabled)
 end
 
 function Options.Change(cmd, arg)
+    local setting = visibilityKeys[cmd]
+    if setting then
+        if arg ~= "on" and arg ~= "off" then return false end
+        local enabled = arg == "on"
+        if db[setting] ~= enabled then
+            db[setting] = enabled
+            if refresh then refresh() end
+            if visibilityChanged then visibilityChanged(setting) end
+        end
+        return true
+    end
     if cmd == "station" or cmd == "billboard" then
-        local value = sizePercent(tonumber(arg))
-        if not value then return false end
-        local key = cmd .. "Scale"
+        local key, value
+        if cmd == "billboard" and (arg == "world" or arg == "screen") then
+            key, value = "billboardScreen", arg == "screen"
+        else
+            key, value = cmd .. "Scale", sizePercent(tonumber(arg))
+            if not value then return false end
+        end
         local changed = db[key] ~= value
         db[key] = value
         if refresh then refresh() end
@@ -55,31 +74,62 @@ function Options.Change(cmd, arg)
     return true
 end
 
+local function showBindHelp(self)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Auberdine pier boards", 1, 0.82, 0)
+    GameTooltip:AddLine("Dock O’Clock automatically picks one sentinel by location on each of the north and south piers.", 1, 1, 1, true)
+    GameTooltip:AddLine("Thamarian keeps all three boards. Only Thamarian shows the west route unless you bind it to another NPC.", 1, 1, 1, true)
+    GameTooltip:AddLine("To save a preferred spot, stand next to a guard, target them and type the command for that pier.", 1, 1, 1, true)
+    GameTooltip:AddLine("Bind and sign save the nearest matching QuestieDB spawn within 10 yards of you. If none matches, they save your position.", 1, 1, 1, true)
+    for _, pier in ipairs({ "north", "west", "south" }) do
+        local stop = ns.Standalone.Stop(ns.Routes.Auberdine[pier])
+        GameTooltip:AddDoubleLine("/doclock bind " .. pier, stop.destination, 1, 0.82, 0, 1, 1, 1)
+    end
+    GameTooltip:AddLine("Use /doclock unbind west to remove the extra west board, or replace west with north or south.", 1, 1, 1, true)
+    GameTooltip:Show()
+end
+
+local function hideHelp(self)
+    if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+end
+
 local function build(panel)
     local syncing = false
-    local function text(y, caption, font)
+    local function text(y, caption, font, left)
         local label = panel:CreateFontString(nil, "ARTWORK", font or "GameFontHighlight")
-        label:SetPoint("TOPLEFT", 20, -y)
+        label:SetPoint("TOPLEFT", left or 20, -y)
         label:SetPoint("TOPRIGHT", -20, -y)
         label:SetJustifyH("LEFT")
         label:SetText(caption)
         return label
     end
-    local function checkbox(key, y, caption, interval)
+    local function checkbox(key, x, y, caption, help)
         local check = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-        check:SetPoint("TOPLEFT", interval and 40 or 16, -y)
+        check:SetPoint("TOPLEFT", x, -y)
         check:SetSize(28, 28)
-        check:SetHitRectInsets(0, -190, 0, 0)
+        check:SetHitRectInsets(0, help and -164 or -190, 0, 0)
         local label = check:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         label:SetPoint("LEFT", check, "RIGHT", 4, 0)
         label:SetText(caption)
         check:SetScript("OnClick", function(self)
-            if interval then
-                Options.Change(key, self:GetChecked() and "5" or "1")
+            if key == "tickEvery" then
+                Options.Change("tick", self:GetChecked() and "5" or "1")
             else
                 Options.Change(key, self:GetChecked() and "on" or "off")
             end
         end)
+        if help then
+            check:SetScript("OnEnter", function(self)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(caption, 1, 0.82, 0)
+                GameTooltip:AddLine(help, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            check:SetScript("OnLeave", hideHelp)
+            check:SetScript("OnHide", hideHelp)
+        end
         return check
     end
     local function action(x, y, w, caption, onClick)
@@ -91,7 +141,7 @@ local function build(panel)
         return control
     end
     local function button(x, caption, kind)
-        local control = action(x, 398, 124, caption, function() ns.Audio.Preview(kind) end)
+        local control = action(x, 222, 124, caption, function() ns.Audio.Preview(kind) end)
         control:SetHeight(26)
         return control
     end
@@ -123,28 +173,44 @@ local function build(panel)
     end
 
     text(18, "Dock O’Clock", "GameFontNormalLarge")
-    text(44, "Board sizes and sound preferences are saved for this character.")
+    text(21, "Settings are saved for this character.", "GameFontHighlightSmall", 172)
+    local dockmasters = checkbox("dockmasters", 16, 40, "Dockmaster boards",
+        "Attach boards to visible NPC nameplates, including your custom signs. Use /doclock dockmasters on or off.")
+    local screen = checkbox("screen", 230, 40, "Screen board",
+        "Show nearby boats, zeppelins and Skycutters even when no dockmaster is visible. Use /doclock screen on or off.")
+    local factions = checkbox("factions", 444, 40, "All factions",
+        "Include nearby transports from the opposing faction. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
     local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 96,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Overhead board size", 170,
+    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Small board size", 170,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local master = checkbox("sound", 220, "Play board sounds")
-    local tick = checkbox("tick", 250, "Play countdown ticks")
-    local five = checkbox("tick", 280, "Only tick on 5 and 0", true)
+    local master = checkbox("sound", 16, 220, "Play board sounds")
+    local tick = checkbox("tick", 16, 250, "Play countdown ticks")
+    local five = checkbox("tickEvery", 40, 280, "Only tick on 5 and 0")
     local volume = slider("DockOClockVolumeSlider", "volume", "Board volume", 344,
         0, 100, 10, "Silent", "Full")
-    local rollTest = button(20, "Test roll", "opening")
-    local tickTest = button(154, "Test tick", "tick")
-    local hint = text(436, "")
+    -- Preview controls share the sound section with the checkboxes so
+    -- all five sign rows fit inside the 600-unit Settings canvas.
+    local rollTest = button(354, "Test roll", "opening")
+    local tickTest = button(488, "Test tick", "tick")
+    local hint = text(258, "", "GameFontHighlightSmall", 354)
 
     -- Signs: boards the player put over NPCs with /doclock sign. Each row
     -- steps through stops or removes its sign. Five rows to a page.
     local signs = ns.Signs
     local page = 1
-    local signTitle = text(470, "Signs", "GameFontNormal")
-    local signHint = text(SIGN_TOP + SIGN_ROWS * SIGN_PITCH + 6,
-        "Target any NPC and type /doclock sign <stop> to add one. /doclock stops lists the stops.",
-        "GameFontHighlightSmall")
+    local signTitle = text(SIGN_HEADER + 4, "Signs", "GameFontNormal")
+    local signHint = text(SIGN_TOP - 20, "", "GameFontHighlightSmall")
+    local bindHelp = CreateFrame("Frame", nil, panel)
+    bindHelp:SetSize(140, 24)
+    bindHelp:SetPoint("TOPLEFT", 222, -SIGN_HEADER)
+    bindHelp:EnableMouse(true)
+    local bindLabel = bindHelp:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    bindLabel:SetPoint("LEFT", bindHelp, "LEFT", 0, 0)
+    bindLabel:SetText("/doclock bind  (?)")
+    bindHelp:SetScript("OnEnter", showBindHelp)
+    bindHelp:SetScript("OnLeave", hideHelp)
+    bindHelp:SetScript("OnHide", hideHelp)
     local signRows = {}
     local function changed()
         if ns.SignsChanged then ns.SignsChanged() else refresh() end
@@ -176,15 +242,15 @@ local function build(panel)
         return r
     end
     for i = 1, SIGN_ROWS do signRows[i] = row(i) end
-    local prevPage = action(400, 466, 28, "<", function()
+    local prevPage = action(400, SIGN_HEADER, 28, "<", function()
         page = page - 1
         refresh()
     end)
-    local nextPage = action(432, 466, 28, ">", function()
+    local nextPage = action(432, SIGN_HEADER, 28, ">", function()
         page = page + 1
         refresh()
     end)
-    local clear = action(564, 466, 80, "Clear all", function()
+    local clear = action(564, SIGN_HEADER, 80, "Clear all", function()
         signs.Clear()
         changed()
     end)
@@ -203,7 +269,9 @@ local function build(panel)
                 if sign then control:Show() else control:Hide() end
             end
             if sign then
-                local who = (sign.name or ("NPC " .. sign.npc)) .. (sign.guid and " · this one" or "")
+                local pier = sign.pier or signs.SentinelPier(sign)
+                local scope = pier and (pier .. " pier") or (sign.all == true and "every one" or "this one")
+                local who = (sign.name or ("NPC " .. sign.npc)) .. " · " .. scope
                 if sign.zone then who = who .. " · " .. sign.zone end
                 r.who:SetText(who)
                 r.stop:SetText(signs.StopText(sign.stop))
@@ -214,7 +282,7 @@ local function build(panel)
             signRows[1].who:SetText("No signs yet.")
         end
         signHint:SetText(#list == 0
-            and "Target any NPC and type /doclock sign <stop> to add one. /doclock stops lists the stops."
+            and "Target an NPC and use /doclock sign <stop>. Add all for every NPC with that ID."
             or "Use < and > to change a sign's stop. Signs are saved for this character.")
     end
 
@@ -222,6 +290,9 @@ local function build(panel)
         syncing = true
         local enabled = db.sound ~= "off"
         local audible = enabled and db.volume > 0
+        dockmasters:SetChecked(db.showDockmasters)
+        screen:SetChecked(db.showDockBoard)
+        factions:SetChecked(db.showAllFactions)
         master:SetChecked(enabled)
         tick:SetChecked(db.tick)
         five:SetChecked(db.tickEvery == 5)
@@ -261,10 +332,12 @@ local function register()
     return true
 end
 
-function Options.Init(settings, onSizeChanged)
-    db, sizeChanged = settings, onSizeChanged
+function Options.Init(settings, onSizeChanged, onVisibilityChanged)
+    db, sizeChanged, visibilityChanged = settings, onSizeChanged, onVisibilityChanged
+    for _, key in pairs(visibilityKeys) do db[key] = db[key] ~= false end
     db.stationScale = sizePercent(db.stationScale) or 100
     db.billboardScale = sizePercent(db.billboardScale) or 100
+    db.billboardScreen = db.billboardScreen == true
     if db.sound == "off" then db.tick = db.tick ~= false
     else db.tick = db.sound ~= "board" end
     apply(db.sound ~= "off")

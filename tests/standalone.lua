@@ -90,7 +90,7 @@ for id, path in pairs(ns.Paths) do
         if #path.stops == 3 then assert(pier.side == "a") end
         if path.faction then
             faction = faction == "Horde" and "Alliance" or "Horde"
-            assert(not read()[key])
+            assert(read()[key], key)
         end
         local function at(phase)
             return standalone.Countdown(path, pier, now * 1000.0 - phase, now)
@@ -103,7 +103,46 @@ for id, path in pairs(ns.Paths) do
         assert(at(pier.arrival + path.period) == 0)
     end
 end
-assert(count == 23)
+assert(count == 25)
+
+-- Voyager's path order starts in Mulgore (side b). Its island stop has a
+-- shorter boarding window and a separate clock from the Alliance skycutter.
+local sky = ns.Paths["path-11457"]
+assert(sky.period == 320417 and sky.faction == "Horde" and sky.kind == "airship")
+local mulgore, zephras = sky.stops[1], sky.stops[2]
+assert(mulgore.side == "b" and mulgore.arrival == 78412 and mulgore.departure == 138436)
+assert(zephras.side == "a" and zephras.arrival == 222196 and zephras.departure == 252208)
+local windshapers, plateau = ns.Routes.ByCreature[275270], ns.Routes.ByCreature[262502]
+assert(windshapers == "airship-zephras-mulgore:a" and plateau == "airship-zephras-mulgore:b")
+x, y, continent, faction = 1974.3, 1001.6, 2991, "Horde"
+assert(read()[windshapers].state.phase == "unknown")
+assert(ledger.Observe("path-11457", now * 1000.0 - 223208))
+local island = read()
+assert(island[windshapers].destination == "Mulgore" and island[windshapers].state.seconds == 29)
+assert(island[windshapers].state.phase == "boarding" and not ledger.Get("path-11398"))
+x, y, continent = -785.3, 369.3, 1
+local mainland = read(island)
+assert(mainland[plateau].destination == "Zephras Isle" and mainland[plateau].state.seconds == 176)
+assert(mainland[plateau].state.phase == "waiting" and not mainland[windshapers])
+faction = "Alliance"
+local guest = read()
+assert(guest[plateau].destination == "Zephras Isle" and guest[plateau].state.seconds == 176)
+assert(not guest[windshapers])
+x = x + 110
+assert(not read()[plateau] and read(guest)[plateau])
+x = x + 6
+assert(not read(guest)[plateau])
+x, y, continent = 1974.3, 1001.6, 2991
+local visitor = read()
+assert(visitor[windshapers].destination == "Mulgore" and visitor[windshapers].state.seconds == 29)
+x = x + 110
+assert(not read()[windshapers] and read(visitor)[windshapers])
+x = x + 6
+assert(not read(visitor)[windshapers])
+x, y, continent, faction = -785.3, 369.3, 1, "Horde"
+now = now + 176
+assert(read(mainland)[plateau].state.text == "Board now · Leaves in 1:00")
+
 -- Raul stands 40 yards up the pier. One ride on the circuit also
 -- calibrates the departure from Southshore, whose next stop is Auberdine.
 x, y, continent, faction = -986, -555.41, 0, "Alliance"
@@ -112,6 +151,21 @@ assert(southshore == "boat-southshore-auberdine:a")
 assert(ledger.Observe("path-11167", now * 1000.0 - 265621))
 local raul = assert(read()[southshore])
 assert(raul.destination == "Auberdine" and raul.state.text == "Board now · Leaves in 0:40")
+
+-- Rut'theran Village is a two-way route. Both Nessa and the ship should
+-- activate the Auberdine departure, with the usual entry and exit radii.
+local village = assert(ns.Routes.ByCreature[10118])
+assert(village == "boat-auberdine-ruttheran:b")
+x, y, continent = 8694.07 + 100, 950.01, 1
+local nearNessa = read()
+assert(nearNessa[village].destination == "Auberdine" and nearNessa[village].distanceYards > 250)
+x = x + 15
+assert(not read()[village] and read(nearNessa)[village])
+x = x + 1
+assert(not read(nearNessa)[village])
+x, y = 8533.7, 1025.1
+assert(read()[village].destination == "Auberdine")
+
 -- Some Forever clients persist sightings under the empty normalized realm.
 -- Simulate a cold login with only a week-old Stormwind ride on file.
 function GetNormalizedRealmName() return "" end
@@ -125,12 +179,13 @@ local order = ns.Routes.BoardKeys(12656)
 assert(#order == 3 and harbor[order[2]].state.age == 7 * 86400 and harbor[order[2]].state.seconds)
 assert(harbor[order[1]].state.phase == "unknown" and harbor[order[3]].state.phase == "unknown")
 -- All three should still be active on the town approach, beyond the
--- normal pier scan radius for the west boat. Preserve the faction filter.
+-- normal pier scan radius for the west boat, regardless of player faction.
 y = y - 80
 local approach = read()
 for _, k in ipairs(order) do assert(approach[k]) end
 faction = "Horde"
-assert(not next(read()))
+local visitorApproach = read()
+for _, k in ipairs(order) do assert(visitorApproach[k]) end
 x, y, continent, faction = 1331, -4649.6, 1, "Horde"
 local shared = read()
 assert(shared[ns.Routes.ByCreature[9564]] and shared[ns.Routes.ByCreature[12136]])

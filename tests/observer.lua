@@ -50,7 +50,18 @@ for id, path in pairs(ns.Paths) do
         count = count + 1
     end
 end
-assert(count == 23)
+assert(count == 25)
+
+-- The Horde Skycutter uses different decks and bearings from the Alliance
+-- service. Check measured vessel coordinates separately from the pier pins.
+local horde = ns.Paths["path-11457"].stops
+assert(horde[1].map == 1 and horde[1].dockX == -802 and horde[1].dockY == 366.5)
+assert(horde[2].map == 2991 and horde[2].dockX == 1952.5 and horde[2].dockY == 1019.1)
+for _, stop in ipairs(horde) do
+    trip(stop, function(_, p)
+        p.x, p.y = 2 * (stop.dockX + 8) - p.x, 2 * (stop.dockY - 6) - p.y
+    end) -- travelling the wrong way cannot calibrate this service
+end
 
 local ratchet = ns.Paths["path-241"].stops[1]
 for _, flag in ipairs({ "swimming", "falling", "flying", "combat", "taxi" }) do

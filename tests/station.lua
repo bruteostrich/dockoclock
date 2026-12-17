@@ -1,7 +1,7 @@
 -- Exercise the actual station, atlas, sound effects and ledger in a mock UI.
 local ns = ...
 local frames, panel, close, played, stopped = {}, nil, nil, {}, {}
-local checkbox, prefs = nil, {}
+local checkbox, prefs, tabs = nil, {}, {}
 local now, base, db = 0, 1797350400, {}
 function GetTime() return now end
 function GetServerTime() return base + math.floor(now) end
@@ -66,7 +66,10 @@ function CreateFrame(kind, name, parent, template)
     else
         assert(parent == panel)
     end
-    if kind == "Button" then assert(template == "UIPanelCloseButton"); close = frame end
+    if kind == "Button" then
+        if template == "UIPanelCloseButton" then close = frame
+        else assert(not template); tabs[#tabs+1] = frame end
+    end
     if kind == "CheckButton" then assert(template == "UICheckButtonTemplate"); checkbox = frame end
     frames[#frames+1] = frame
     return frame
@@ -77,6 +80,21 @@ local function step(t)
     if panel.OnUpdate then panel:OnUpdate() end
 end
 local atlas = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-~.'?/"
+local function glyph(tex)
+    local index = 8*math.floor(tex.uv[3]*8) + math.floor(tex.uv[1]*8)+1
+    return atlas:sub(index,index)
+end
+local function readHalf(half)
+    -- A prefix added to an existing row can be created after its digits.
+    table.sort(half, function(a,b) return a.points.TOPLEFT[2] < b.points.TOPLEFT[2] end)
+    local right = 0
+    for i, tex in ipairs(half) do
+        local x = tex.points.TOPLEFT[2]
+        assert(x >= right, "overlapping station flaps")
+        right, half[i] = x + tex.w, glyph(tex)
+    end
+    return table.concat(half)
+end
 local function readRows()
     local rows = {}
     for _, f in ipairs(frames) do
@@ -87,18 +105,47 @@ local function readRows()
                     assert(tex.kind == "ARTWORK")
                     local x = tex.points.TOPLEFT[2]
                     assert(x >= 0 and x+tex.w <= f.w)
-                    local index = 8*math.floor(tex.uv[3]*8) + math.floor(tex.uv[1]*8)+1
                     local half = (tex.uv[3]*512)%64 == 2 and top or bottom
-                    half[#half+1] = atlas:sub(index,index)
+                    half[#half+1] = tex
                 end
             end
-            assert(table.concat(top) == table.concat(bottom))
+            local text = readHalf(top)
+            assert(text == readHalf(bottom))
             local index = (-f.points.TOPLEFT[3]-86)/28+1
             assert(index == math.floor(index) and not rows[index])
-            rows[index] = table.concat(top)
+            rows[index] = text
         end
     end
     return rows
+end
+local function caption(text)
+    for _, f in ipairs(frames) do
+        if f.visible then
+            for _, part in ipairs(f.regions) do
+                if part.font and part.text == text then return part end
+            end
+        end
+    end
+end
+local function checkTabs(view)
+    local text, underline = {}, nil
+    for _, f in ipairs(frames) do
+        if f.h == 86 then
+            for _, part in ipairs(f.regions) do
+                local anchor = part.points.TOPLEFT
+                if anchor and part.visible and part.uv and anchor[3] == -19 then
+                    text[#text+1] = part
+                elseif anchor and part.visible and anchor[3] == -55 then
+                    assert(not underline)
+                    underline = anchor[2]
+                end
+            end
+        end
+    end
+    assert(readHalf(text) == "DEPARTURESARRIVALS")
+    assert(underline == (view == "arrivals" and 259 or 23))
+    assert(caption(view == "arrivals" and "ARRIVES IN" or "DEPARTS IN"))
+    assert(prefs.boardView == view)
 end
 local station = ns.Station
 station.Init(prefs)
@@ -108,6 +155,17 @@ station.Refresh()
 assert(not panel)
 station.Toggle()
 assert(panel.visible and #UISpecialFrames == 1 and #readRows() == 0 and #played == 0)
+local departures, arrivals = tabs[1], tabs[2]
+assert(#tabs == 2 and departures.points.TOPLEFT[2]+departures.w < arrivals.points.TOPLEFT[2])
+checkTabs("departures")
+arrivals:OnEnter()
+arrivals:OnClick()
+arrivals:OnLeave()
+checkTabs("arrivals")
+assert(caption("No arrivals recorded yet") and #played == 0)
+departures:OnClick()
+checkTabs("departures")
+assert(caption("No departures recorded yet"))
 assert(panel.scale == .8 and not checkbox.checked)
 station.SetScale(150)
 assert(panel.w * panel.scale <= UIParent:GetWidth() and panel.scale > 1)
@@ -152,7 +210,7 @@ assert(panel.OnUpdate and played[#played] == "Opening")
 station.Toggle()
 assert(#stopped >= 1 and not panel.OnUpdate and not panel.visible and #frames == allocated)
 
--- All 23 known services must fit at once, including an estimate.
+-- All 25 known departures must fit at once, including an estimate.
 now = 86400
 for id in pairs(ns.Paths) do
     if id == "path-293" then
@@ -166,14 +224,18 @@ assert(#frames == allocated, "closed board allocated more rows")
 station.Toggle()
 step(now + 3)
 rows = readRows()
-assert(#rows == 23 and panel.h*panel.scale <= UIParent:GetHeight() and panel.w*panel.scale <= UIParent:GetWidth())
+assert(#rows == 25 and panel.h*panel.scale <= UIParent:GetHeight() and panel.w*panel.scale <= UIParent:GetWidth())
 local estimates = 0
 for _, text in ipairs(rows) do
-    if text:find("ESTIMATE ~",1,true) then estimates = estimates+1 end
+    if text:find("~%d%d:%d%d$") then
+        assert(text:find("BOARDING ~",1,true) or text:find("SCHEDULED~",1,true), text)
+        estimates = estimates+1
+    end
 end
 assert(estimates == 2)
 assert(table.concat(rows):find("FEATHERMOON STRONGHOLD", 1, true))
 assert(table.concat(rows):find("ZEPHRAS ISLE", 1, true))
+assert(table.concat(rows):find("MULGORE", 1, true))
 assert(table.concat(rows):find("AUBERDINE - NORTH",1,true) and table.concat(rows):find("AUBERDINE - SOUTH",1,true))
 station.Close()
 assert(not panel.visible and not panel.OnUpdate)
@@ -192,7 +254,7 @@ toggleUntimed()
 step(now + 3)
 local function verifyCount(timed)
     local view = readRows()
-    assert(#view == 23)
+    assert(#view == 25)
     for i, text in ipairs(view) do
         assert((text:find("NO TIMING--:--", 1, true) ~= nil) == (i > timed), text)
     end
@@ -245,7 +307,7 @@ station.Close()
 -- at each visible position, independent of which frame owns that position.
 do
     local a = { key="a", path="a", origin="Ratchet", destination="Booty Bay", kind="boat", seconds=1, boarding=true }
-    local b = { key="b", path="b", origin="Dalaran", destination="Zephras Isle", kind="airship", faction="Alliance", seconds=32, boarding=true }
+    local b = { key="b", path="b", origin="Dalaran", destination="Zephras Isle", kind="airship", faction="Alliance", seconds=44, boarding=true }
     local c = { key="c", path="c", origin="Orgrimmar", destination="Undercity", kind="zeppelin", faction="Horde", seconds=116 }
     local d = { key="d", path="d", origin="Southshore", destination="Auberdine", kind="boat", faction="Alliance" }
     local order, list = { a, b, c, d }, ns.Departures.List
@@ -270,6 +332,51 @@ do
     step(now+4)
     station.Toggle()
     step(now+4)
+    -- Changing the source's confidence must leave both halves of every
+    -- digit and the colon in place, with the ordinary status and clock tint.
+    local function timerLayout(frame, color)
+        local parts = {}
+        for _, tex in ipairs(frame.regions) do
+            if tex.visible and tex.uv and tex.points.TOPLEFT[2] >= 620 then
+                local x, y = tex.points.TOPLEFT[2], tex.points.TOPLEFT[3]
+                for i = 1, 3 do assert(tex.color[i] == color[i], "wrong status or clock color") end
+                if glyph(tex):match("[%d:]") then
+                    parts[#parts+1] = table.concat({x, y, tex.w, tex.h}, ",")
+                end
+            end
+        end
+        assert(#parts == 10)
+        table.sort(parts)
+        return table.concat(parts, "|")
+    end
+    local green, brass = {.53, .94, .69}, {1, .81, .44}
+    local confirmed = visibleRows()
+    local boarding = timerLayout(confirmed[2], green)
+    local scheduled = timerLayout(confirmed[3], brass)
+    for _, unconfirmed in ipairs({true, false}) do
+        b.unconfirmed, c.unconfirmed = unconfirmed, unconfirmed
+        station.Refresh()
+        step(now+3)
+        local prefix = unconfirmed and "~" or ""
+        local text, rendered = readRows(), visibleRows()
+        assert(text[2]:find("BOARDING " .. prefix .. "00:44", 1, true), text[2])
+        assert(text[3]:find("SCHEDULED" .. prefix .. "01:56", 1, true), text[3])
+        assert(timerLayout(rendered[2], green) == boarding, "boarding timer shifted")
+        assert(timerLayout(rendered[3], brass) == scheduled, "scheduled timer shifted")
+    end
+    -- A same-second correction on row two must animate immediately and
+    -- stay silent even with every countdown tick enabled.
+    ns.Audio.SetTickEvery(1)
+    local beforeCorrection = #played
+    assert(not panel.OnUpdate and readRows()[2]:find("BOARDING 00:44", 1, true))
+    b.seconds = 32
+    station.Refresh()
+    assert(panel.OnUpdate, "lower row correction waited for a top-row tick")
+    step(now+.2)
+    assert(not panel.OnUpdate and readRows()[2]:find("BOARDING 00:32", 1, true))
+    assert(#played == beforeCorrection, "a lower row triggered a station tick")
+    ns.Audio.SetTickEvery(5)
+
     local original, labels = visibleRows(), {}
     for i, trip in ipairs(order) do labels[trip.key] = marker(original[i]) end
     local start, sounds = now, #played
@@ -381,23 +488,30 @@ do
     end
     station.Toggle()
     step(now + 4)
-    assert(#readRows() == 23, "unknown faction hides nothing")
+    assert(#readRows() == 25, "unknown faction hides nothing")
     UnitFactionGroup = function() return "Horde" end
     station.Refresh()
     step(now + 4)
     local horde = expect(function(f) return f ~= "Alliance" end)
-    assert(#readRows() == horde and horde < 23 and horde > 0)
+    assert(#readRows() == horde and horde == 12)
+    local friendly = table.concat(readRows())
+    assert(friendly:find("MULGORE", 1, true) and not friendly:find("DALARAN", 1, true))
     click(boxes[3], true)
     step(now + 4)
-    assert(prefs.boardHostile and #readRows() == 23)
+    assert(prefs.boardHostile and #readRows() == 25)
     click(boxes[1], false)
     click(boxes[2], false)
     step(now + 4)
     assert(not prefs.boardFriendly and not prefs.boardNeutral)
     assert(#readRows() == expect(function(f) return f == "Alliance" end))
+    local hostile = table.concat(readRows())
+    assert(hostile:find("DALARAN", 1, true) and not hostile:find("MULGORE", 1, true))
     click(boxes[3], false)
     step(now + 4)
     assert(#readRows() == 0 and message() == "No departures match the board filters")
+    arrivals:OnClick()
+    assert(caption("No arrivals match the board filters"))
+    departures:OnClick()
     station.Close()
     station.Toggle()
     assert(not boxes[1].checked and not boxes[3].checked, "filters persist")
@@ -407,4 +521,58 @@ do
     assert(#readRows() == horde)
     station.Close()
     UnitFactionGroup = nil
+end
+
+-- A view change reuses the open panel, flips the rows together and keeps
+-- the leading docked 00:00 from silencing the next positive countdown.
+do
+    raw = nil -- Stop the earlier mock Voyager refresh from adding a second route.
+    ns.Ledger.Open({}, "Arrivals")
+    prefs.showUntimed = false
+    station.Init(prefs)
+    step(now+5)
+    assert(ns.Ledger.Observe("path-11616", GetServerTime()*1000.0 - 192103))
+    local start = now
+    station.Toggle()
+    step(start+3)
+    local original, sounds = panel.points.TOPLEFT, #played
+    assert(caption("2 departures  ·  1 route"))
+    arrivals:OnClick()
+    checkTabs("arrivals")
+    assert(#played == sounds+1 and played[#played] == "Change" and panel.OnUpdate)
+    assert(caption("2 arrivals  ·  1 route") and panel.points.TOPLEFT == original)
+    step(start+6)
+    station.Refresh()
+    step(start+6.2)
+    local view = readRows()
+    assert(view[1]:find("AUBERDINE - WEST",1,true) == 1 and view[1]:find("ARRIVED  00:00",1,true))
+    assert(view[2]:find("STORMWIND HARBOR",1,true) == 1 and view[2]:find("AUBERDINE - WEST",1,true) == 23)
+    assert(view[2]:find("SCHEDULED01:24",1,true), view[2])
+    assert(#played == sounds+1)
+    step(start+10)
+    station.Refresh()
+    step(start+10.2)
+    assert(played[#played] == "Tick" and #played == sounds+2)
+    assert(readRows()[2]:find("SCHEDULED01:20",1,true))
+    arrivals:OnClick()
+    assert(not panel.OnUpdate and #played == sounds+2)
+    station.Suspend()
+    step(start+31)
+    station.Resume()
+    station.Refresh()
+    step(start+34)
+    checkTabs("arrivals")
+    assert(readRows()[1]:find("STORMWIND HARBOR",1,true) == 1)
+    assert(readRows()[1]:find("SCHEDULED00:59",1,true))
+    station.Close()
+    station.Init(prefs)
+    station.Toggle()
+    checkTabs("arrivals")
+    step(start+38)
+    departures:OnClick()
+    checkTabs("departures")
+    step(start+41)
+    assert(readRows()[1]:find("AUBERDINE - WEST",1,true) == 1)
+    assert(readRows()[1]:find("SCHEDULED01:52",1,true))
+    station.Close()
 end

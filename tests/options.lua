@@ -1,11 +1,15 @@
 local ns = ...
 local options, audio = ns.Options, ns.Audio
-local widgets, sounds, stopped = {}, {}, {}
+local widgets, sounds, stopped, captions = {}, {}, {}, {}
 local now, panel, opened, combat = 0
 local db = { sound = "board", volume = 0/0, billboardScale = 0/0 }
 local resized = 0
 local function onResize()
     resized = resized + 1
+end
+local visibility = {}
+local function onVisibility(key)
+    visibility[#visibility+1] = { key = key, enabled = db[key] }
 end
 UIParent = {}
 function GetTime() return now end
@@ -20,10 +24,17 @@ function StopSound(id) stopped[id] = true end
 local function noop() end
 local function widget(kind)
     local control = {
-        kind = kind, scripts = {}, SetSize = noop, SetHeight = noop,
-        SetJustifyH = noop, SetHitRectInsets = noop, SetOrientation = noop,
+        kind = kind, scripts = {},
+        SetJustifyH = noop, SetOrientation = noop,
     }
+    function control:SetHitRectInsets(_, right) self.hitWidth = self.w - right end
+    function control:SetSize(w, h) self.w, self.h = w, h end
+    function control:SetHeight(h) self.h = h end
+    function control:EnableMouse(value) self.mouse = value end
     function control:SetPoint(point, relative, anchor)
+        if point == "TOPLEFT" and type(relative) == "number" then
+            self.left, self.top = relative, -anchor
+        end
         if point == "LEFT" and anchor == "RIGHT" and relative.kind == "Slider" then
             relative.readout = self
         end
@@ -33,7 +44,12 @@ local function widget(kind)
     function control:SetChecked(checked) self.checked = checked end
     function control:GetChecked() return self.checked end
     function control:SetText(text) self.text = text end
-    function control:CreateFontString() return widget("FontString") end
+    function control:CreateFontString()
+        local text = widget("FontString")
+        text.parent = self
+        captions[#captions+1] = text
+        return text
+    end
     function control:SetMinMaxValues(low, high) self.low, self.high = low, high end
     function control:SetValueStep(step) self.step = step end
     function control:SetObeyStepOnDrag(value) assert(value) end
@@ -56,8 +72,8 @@ local function widget(kind)
 end
 function CreateFrame(kind, _, parent)
     local item = widget(kind)
-    if kind == "Frame" then
-        assert(parent == UIParent and not panel)
+    if kind == "Frame" and parent == UIParent then
+        assert(not panel)
         panel = item
     else
         assert(parent == panel)
@@ -68,7 +84,8 @@ function CreateFrame(kind, _, parent)
 end
 
 -- Board and sound preferences work even if Blizzard's settings UI loads later.
-options.Init(db, onResize)
+options.Init(db, onResize, onVisibility)
+assert(db.showDockBoard and db.showDockmasters and db.showAllFactions and #visibility == 0)
 assert(db.sound == "board" and not db.tick and db.volume == 100 and db.tickEvery == 1)
 assert(db.stationScale == 100 and db.billboardScale == 100 and resized == 0)
 assert(options.Change("station", "124") and db.stationScale == 125 and resized == 1)
@@ -93,8 +110,44 @@ combat = true
 assert(not options.Open() and not panel)
 combat = false
 assert(options.Open() and opened and panel.shown and #sounds == 0)
-local master, tick, five = widgets.CheckButton[1], widgets.CheckButton[2], widgets.CheckButton[3]
+local dockmasters, screen, factions, master, tick, five = table.unpack(widgets.CheckButton)
 local station, billboard, slider = widgets.Slider[1], widgets.Slider[2], widgets.Slider[3]
+assert(#widgets.CheckButton == 6 and dockmasters.checked and screen.checked and factions.checked)
+assert(dockmasters.top == screen.top and dockmasters.left + dockmasters.hitWidth < screen.left)
+assert(screen.top == factions.top and screen.left + screen.hitWidth < factions.left)
+assert(factions.left + factions.hitWidth <= 644 and factions.top + factions.h < station.top - 22)
+
+-- Each switch applies immediately to its own board and survives a reload.
+dockmasters:Click()
+assert(not db.showDockmasters and db.showDockBoard and not dockmasters.checked and screen.checked)
+assert(#visibility == 1 and visibility[1].key == "showDockmasters" and visibility[1].enabled == false)
+screen:Click()
+assert(not db.showDockmasters and not db.showDockBoard and #visibility == 2)
+assert(visibility[2].key == "showDockBoard" and visibility[2].enabled == false)
+options.Init(db, onResize, onVisibility)
+assert(not screen.checked and not dockmasters.checked and #visibility == 2)
+assert(options.Change("screen", "on") and screen.checked and not dockmasters.checked)
+assert(options.Change("screen", "on") and #visibility == 3)
+assert(not options.Change("screen", "world") and not options.Change("dockmasters", ""))
+assert(db.showDockBoard and not db.showDockmasters and #visibility == 3)
+assert(options.Change("dockmasters", "on") and dockmasters.checked and screen.checked)
+assert(options.Change("screen", "off") and not screen.checked and dockmasters.checked)
+screen:Click()
+assert(#visibility == 6 and visibility[6].key == "showDockBoard" and visibility[6].enabled)
+assert(db.showDockmasters and db.showDockBoard and db.showAllFactions)
+
+-- Nearby route visibility is independent from the station's own filters.
+db.boardFriendly, db.boardNeutral, db.boardHostile = false, true, true
+factions:Click()
+assert(db.showAllFactions == false and not factions.checked and dockmasters.checked and screen.checked)
+assert(#visibility == 7 and visibility[7].key == "showAllFactions" and visibility[7].enabled == false)
+options.Init(db, onResize, onVisibility)
+assert(not factions.checked and options.Change("factions", "off") and #visibility == 7)
+assert(not options.Change("factions", "all") and not db.showAllFactions)
+assert(options.Change("factions", "on") and factions.checked and db.showAllFactions)
+assert(#visibility == 8 and visibility[8].key == "showAllFactions" and visibility[8].enabled)
+assert(db.boardFriendly == false and db.boardNeutral and db.boardHostile)
+assert(db.sound == "board" and not db.billboardScreen and #sounds == 0)
 assert(#widgets.Slider == 3 and slider.low == 0 and slider.high == 100 and slider.step == 10)
 for _, size in ipairs({station, billboard}) do
     assert(size.low == 50 and size.high == 150 and size.step == 5)
@@ -107,6 +160,8 @@ assert(options.Change("billboard", "81") and resized == 2 and billboard.value ==
 station:SetValue(150)
 assert(resized == 3 and db.stationScale == 150 and db.billboardScale == 80 and #sounds == 0)
 local rollTest, tickTest = widgets.Button[1], widgets.Button[2]
+assert(rollTest.left > master.left + master.hitWidth and tickTest.left > rollTest.left + rollTest.w)
+assert(rollTest.top + rollTest.h < slider.top - 22)
 assert(master.checked and not tick.checked and slider.value == 100)
 assert(not five.checked and not five.enabled)
 assert(rollTest.enabled and not tickTest.enabled)
@@ -184,21 +239,95 @@ options.Init(db)
 assert(db.tickEvery == 1 and not five.checked)
 assert(station.value == 100 and billboard.value == 110)
 assert(options.Change("station", "105") and station.value == 105 and resized == 4)
+assert(not db.billboardScreen and not options.Change("station", "screen"))
+assert(options.Change("billboard", "screen") and db.billboardScreen and db.billboardScale == 110)
+options.Init(db, onResize)
+assert(db.billboardScreen and options.Change("billboard", "world") and not db.billboardScreen and resized == 5)
+assert(options.Change("billboard", "world") and resized == 5)
 
 -- The signs list pages, steps a sign's stop and removes signs.
 do
     local signs = ns.Signs
+    local function caption(prefix)
+        for _, label in ipairs(captions) do
+            if label.text and label.text:sub(1, #prefix) == prefix then return label end
+        end
+        error("Missing caption " .. prefix)
+    end
+    -- The old hint started at y=646 below the 600-unit canvas, even
+    -- with just two signs. Both hints belong between the heading and rows.
+    local hint = caption("Target an NPC")
+    local help = caption("/doclock bind").parent
+    local first, last = widgets.Button[3], widgets.Button[17]
+    assert(help.mouse and help.top + help.h <= hint.top and hint.top + 16 <= first.top)
+    assert(last.top + last.h <= 600 - 12)
+    local commands, lines = {}, {}
+    GameTooltip = {
+        SetOwner = function(self, owner) self.owner = owner end,
+        IsOwned = function(self, owner) return self.owner == owner end,
+        SetText = function(self, text) self.title = text end,
+        AddLine = function(_, text) lines[#lines + 1] = text end,
+        AddDoubleLine = function(_, cmd, stop) commands[cmd] = stop end,
+        Show = function(self) self.shown = true end,
+        Hide = function(self) self.shown = false end,
+    }
+    dockmasters.scripts.OnEnter(dockmasters)
+    assert(GameTooltip.shown and GameTooltip:IsOwned(dockmasters))
+    assert(lines[#lines]:find("custom signs") and lines[#lines]:find("/doclock dockmasters"))
+    screen.scripts.OnEnter(screen)
+    dockmasters.scripts.OnLeave(dockmasters)
+    assert(GameTooltip.shown and GameTooltip:IsOwned(screen) and lines[#lines]:find("/doclock screen"))
+    screen.scripts.OnHide(screen)
+    assert(not GameTooltip.shown)
+    factions.scripts.OnEnter(factions)
+    assert(GameTooltip.title == "All factions" and lines[#lines]:find("/doclock factions"))
+    assert(lines[#lines]:find("friendly and neutral") and lines[#lines]:find("separate filters"))
+    factions.scripts.OnLeave(factions)
+    assert(not GameTooltip.shown)
+    help.scripts.OnEnter(help)
+    assert(GameTooltip.shown and GameTooltip:IsOwned(help) and GameTooltip.title:find("Auberdine"))
+    assert(commands["/doclock bind north"] == "Rut'theran Village")
+    assert(commands["/doclock bind west"] == "Stormwind Harbor")
+    assert(commands["/doclock bind south"] == "Menethil Harbor")
+    local tip = table.concat(lines, " ")
+    assert(tip:find("one sentinel by location") and tip:find("north and south piers"))
+    assert(tip:find("Thamarian shows the west route") and tip:find("stand next to a guard"))
+    assert(tip:find("QuestieDB") and tip:find("10 yards") and tip:find("save your position"))
+    assert(tip:find("/doclock unbind west", 1, true))
+    help.scripts.OnLeave(help)
+    assert(not GameTooltip.shown)
+    help.scripts.OnEnter(help)
+    GameTooltip:SetOwner(panel)
+    help.scripts.OnLeave(help)
+    assert(GameTooltip.shown, "another control owns the tooltip")
+    help.scripts.OnEnter(help)
+    help.scripts.OnHide(help)
+    assert(not GameTooltip.shown)
     local store = { signs = {
-        { npc = 6740, stop = "boat-bootybay-ratchet:a", name = "Innkeeper" },
+        { npc = 6740, all = true, stop = "boat-bootybay-ratchet:a", name = "Innkeeper" },
         { npc = 68, guid = "Creature-0-1-2-3-68-01", stop = "zeppelin-orgrimmar-undercity:a", name = "Guard" },
+        { npc = 6086, guid = "Creature-0-1-2-3-6086-01", stop = ns.Routes.Auberdine.west, pier = "west", name = "Sentinel" },
+        { npc = 6086, guid = "Creature-0-1-2-3-6086-02", stop = ns.Routes.Auberdine.north, name = "Sentinel" },
+        { npc = 6086, guid = "Creature-0-1-2-3-6086-03", stop = ns.Routes.Auberdine.south, name = "Sentinel" },
         { npc = 1, stop = "not-a-stop:a" },
     } }
-    for i = 1, 5 do store.signs[#store.signs + 1] = { npc = 100 + i, stop = "boat-bootybay-ratchet:b" } end
+    for i = 1, 2 do store.signs[#store.signs + 1] = { npc = 100 + i, all = true, stop = "boat-bootybay-ratchet:b" } end
     signs.Init(store)
     assert(#signs.List() == 7 and signs.List()[1].id and signs.List()[2].guid)
     options.Refresh()
+    assert(caption("Use < and >") == hint)
+    local visible = {}
+    for _, label in ipairs(captions) do
+        if label.shown and label.text then visible[label.text] = label end
+    end
+    assert(visible["Innkeeper · every one"] and visible["Guard · this one"])
+    assert(visible["Sentinel · north pier"] and visible["Sentinel · south pier"])
+    assert(not signs.List()[4].pier and not signs.List()[5].pier)
     local buttons = widgets.Button
     -- Test roll, test tick, then five rows of <, >, Remove, then page <, >, Clear all.
+    local pier = assert(visible["Sentinel · west pier"])
+    buttons[10]:Click() -- Advance the third row to another stop.
+    assert(pier.text == "Sentinel · this one" and not signs.List()[3].pier)
     local prev1, next1, remove1 = buttons[3], buttons[4], buttons[5]
     local prevPage, nextPage, clear = buttons[18], buttons[19], buttons[20]
     assert(prevPage.enabled == false and nextPage.enabled == true and clear.enabled == true)
@@ -209,10 +338,12 @@ do
     assert(signs.List()[1].stop == before)
     nextPage:Click()
     assert(nextPage.enabled == false and prevPage.enabled == true)
+    assert(caption("Use < and >") == hint and hint.top < first.top)
     -- Page two holds signs 6 and 7. The first row removes sign 6.
     local sixth = signs.List()[6]
     remove1:Click()
     assert(#signs.List() == 6 and signs.List()[6] ~= sixth)
     clear:Click()
     assert(#signs.List() == 0 and clear.enabled == false)
+    assert(caption("Target an NPC") == hint)
 end
