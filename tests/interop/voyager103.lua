@@ -377,3 +377,24 @@ for _, faction in ipairs({"Horde", "Alliance"}) do
         assert(row.distanceYards > 145 and row.distanceYards <= 160)
     end
 end
+
+-- Approach each Orgrimmar platform from the city, then walk back out.
+for _, faction in ipairs({"Horde", "Alliance"}) do
+    function UnitFactionGroup() return faction end
+    env.UnitFactionGroup = UnitFactionGroup
+    for npc, destination in pairs({[9564] = "Undercity", [12136] = "Grom'gol"}) do
+        local key, pier = ns.Routes.ByCreature[npc], ns.Routes.BillboardPosition(npc)
+        local function approach(yards, previous)
+            function UnitPosition() return pier.x + yards, pier.y, 0, pier.map end
+            env.UnitPosition = UnitPosition
+            return ns.Voyager.Read(previous or {}, GetTime())
+        end
+        assert(not approach(281)[key])
+        local entered = approach(280)
+        for _, rows in ipairs({entered, approach(295, entered)}) do
+            local row = assert(rows[key], faction .. " to " .. destination)
+            assert(row.screenOnly and row.destination == destination and row.state.seconds)
+        end
+        assert(not approach(296, entered)[key])
+    end
+end

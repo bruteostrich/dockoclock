@@ -186,9 +186,22 @@ for _, k in ipairs(order) do assert(approach[k]) end
 faction = "Horde"
 local visitorApproach = read()
 for _, k in ipairs(order) do assert(visitorApproach[k]) end
+-- Approaching the tower from the south reaches Frezza's platform first.
+local uc, grom = ns.Routes.ByCreature[9564], ns.Routes.ByCreature[12136]
+x, y, continent, faction = 1331 - 280, -4649.6, 1, "Alliance"
+local first = read()
+assert(first[uc].screenOnly and not first[grom])
+x, y = 1354 - 280, -4642.7
+local both = read(first)
+assert(both[uc].screenOnly and both[grom].screenOnly)
+x, y = 1331 - 295, -4649.6
+local leaving = read(both)
+assert(leaving[uc].screenOnly and not leaving[grom])
+x = 1331 - 296
+assert(not read(leaving)[uc])
 x, y, continent, faction = 1331, -4649.6, 1, "Horde"
 local shared = read()
-assert(shared[ns.Routes.ByCreature[9564]] and shared[ns.Routes.ByCreature[12136]])
+assert(not shared[uc].screenOnly and not shared[grom].screenOnly)
 x = "restricted"
 assert(not next(read(shared)))
 UnitPosition = function() error("unavailable") end

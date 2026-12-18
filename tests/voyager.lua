@@ -206,7 +206,16 @@ local function exercise()
     poll(orgrimmar, keys[9564], keys[12136])
     assert(active[keys[9564]].state.phase == "waiting" and voyager.Status() == ready)
     api.query = nil
-    -- Only departures from Undercity get the longer screen range.
+    -- The two ends of the same zeppelin line have different screen ranges.
+    local function durotar(yards)
+        return { row(tower, "a", yards, "zeppelin"), row(jungle, "a", yards, "zeppelin") }
+    end
+    poll(durotar(296))
+    poll(durotar(281))
+    poll(durotar(280), keys[9564], keys[12136])
+    assert(active[keys[9564]].screenOnly and active[keys[12136]].screenOnly)
+    poll(durotar(295), keys[9564], keys[12136])
+    poll(durotar(296))
     local function undercity(yards)
         return { row(tower, "b", yards, "zeppelin"), row(northern, "a", yards, "zeppelin") }
     end
@@ -215,7 +224,7 @@ local function exercise()
     assert(active[keys[9566]].screenOnly and active[keys[3150]].screenOnly)
     poll(undercity(175), keys[9566], keys[3150])
     poll(undercity(176))
-    poll({ row(tower, "a", 120, "zeppelin"), row(northern, "b", 120, "zeppelin") })
+    poll({ row(jungle, "b", 120, "zeppelin"), row(northern, "b", 120, "zeppelin") })
     poll({ row(tower, "b", 36, "zeppelin"), row(northern, "a", 11, "zeppelin") }, keys[9566], keys[3150])
     assert(not active[keys[9566]].screenOnly and not active[keys[3150]].screenOnly)
     assert(active[keys[9566]].destination == "Orgrimmar")

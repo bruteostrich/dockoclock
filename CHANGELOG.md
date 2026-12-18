@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Both zeppelin countdowns outside Orgrimmar now appear on screen within 280 yards of their platforms and stay visible through 295 yards.
 - **Screen board size** and **Overhead board size** now adjust independently. Both keep your previous small board size when you upgrade.
 - Set **Screen position** in Settings to move all nearby countdowns together. Use **Reset** to return to the top center. You can also use `/doclock anchor -120 85` and `/doclock anchor reset`.
 - Both Undercity zeppelin countdowns now appear on screen within 160 yards of their respective platforms and stay visible through 175 yards.

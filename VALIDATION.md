@@ -4,6 +4,7 @@
 
 ## Checks run
 
+- All 34 suites passed for the Orgrimmar zeppelins. Checked the separate platform distances on the southern approach, screen entry at 280 yards, exit beyond 295 yards, normal nameplate ranges and unchanged return trips. Tested both factions with Voyager 1.0.3.
 - All 34 suites passed after splitting the overhead and screen size controls and adding a shared screen position. Simulated an upgrade from 90%, changes to all three sliders, typed coordinates, invalid entries, reset and reload. Checked that the three Auberdine countdowns stay on screen in a narrow window, return to the saved position when space permits and move without restarting the opening.
 - All 34 suites passed with the two Undercity screen countdowns. Checked entry at 160 yards and exit beyond 175 yards for Orgrimmar and Grom’gol. Simulated independent platform distances, normal overhead ranges, the faction toggle, unchanged return trips and Voyager 1.0.3 with both Horde and Alliance characters.
 - All 34 suites passed with the Southshore-to-Auberdine screen countdown at 115 yards on approach and 130 yards on departure. Simulated approaching from town beside Raul Sweete and from the ship side, including Voyager 1.0.3 measuring the pier about 40 yards beyond Raul. Checked his normal overhead range and both existing Menethil screen ranges.

@@ -107,6 +107,8 @@ local screenRanges = {
     [Routes.ByCreature[12658]] = { enter = 220 }, -- Menethil to Theramore
     [Routes.ByCreature[9566]] = { enter = 160 }, -- Undercity to Orgrimmar
     [Routes.ByCreature[3150]] = { enter = 160 }, -- Undercity to Grom'gol
+    [Routes.ByCreature[9564]] = { enter = 280 }, -- Orgrimmar to Undercity
+    [Routes.ByCreature[12136]] = { enter = 280 }, -- Orgrimmar to Grom'gol
 }
 local screenBuffer = Routes.EXIT - Routes.ENTER
 Routes.SEARCH = Routes.EXIT

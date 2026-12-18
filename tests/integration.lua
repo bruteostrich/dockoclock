@@ -1673,7 +1673,11 @@ do
     tick(1)
     assert(copies("Undercity") == uc and uc.x > 0 and uc.displayClock == "01:23")
     assert(calls == before + 4 and plate.displayClock == uc.displayClock)
-    rows[1].distanceYards = 116
+    rows[1].distanceYards = 295
+    rows[2].distanceYards = 116
+    tick(1)
+    assert(copies("Grom'gol") == gg and copies("Undercity") == uc and not plate.shown)
+    rows[1].distanceYards = 296
     tick(1)
     assert(not gg.shown and not gg.onUpdate and uc.shown and uc.x == 0 and uc.clears == 0)
     assert(#played == 1)
