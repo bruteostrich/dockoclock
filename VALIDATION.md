@@ -4,7 +4,11 @@
 
 ## Release checks
 
-- All 27 addon modules passed the Lua 5.1 syntax check. The 0.5.0 build passed 35 standard suites and four interoperability suites with Voyager 1.0.3, Nauticus 1.5.5, OneForAll 6.17.0 and QuestieDB Forever.
+- All 27 addon modules passed the Lua 5.1 syntax check. The 0.5.0 test build with the Skycutter and tram changes passed 36 standard suites and four interoperability suites with Voyager 1.0.3, Nauticus 1.5.5, OneForAll 6.17.0 and QuestieDB Forever.
+- Compared both Deeprun Tram stations with OneForAll at 289 consecutive seconds across a server clock rollover. Tested all four exact door transitions, arrow colors, clearing a reused board, missing coordinates, a connected Voyager, and the Dockmasters and All factions toggles. In-game track orientation and the timetable still need confirmation.
+- The subsequent tram learning build passed 37 standard suites and the Nauticus, OneForAll and QuestieDB interoperability suites. Replayed the one-second positions for both tram cars in Azeroth Tripview. All eight departures and arrivals were detected within 0.5 seconds of the reference. Simulated the 5 Hz sampler, the one-second fallback, repeated rides, invalid positions, independent track clocks, realm separation, a reload with a change of provider and a reset.
+- Mulgore dockside departures at 0:00, 6:18 and 12:37 give an average 378.5-second cycle. Wall-clock flights took 102.80 seconds to Zephras Isle and 155.11 seconds back. Both docks measured about a minute. The test build splits the remaining 120.59 seconds evenly, an estimate of 60.295 seconds per stop.
+- Tested the previous saved Zephras departure through two reloads, arrivals and departures after a loading gap, two full cycles, both directions of VYF1 conversion with Voyager 1.0.3 and independent fallback schedules. The prior clock remains the wire format for this route.
 - The package script checked Forever 1.60.1.71542 against interface 16001. The ZIP contains one `DockOClock/DockOClock.toc`, 27 Lua modules, 42 sound files, two textures, the README and both licenses. All 75 entries matched the source files by SHA-256.
 
 - In-game check on 18 December 2026. The station board stayed open throughout an ocean crossing. When the departure order changed, all affected rows flipped together with one shared roll sound.
@@ -103,7 +107,7 @@ At a shared dock, open `/doclock settings` and adjust the screen and overhead sl
 
 Approach Grizzlowe in Booty Bay and back away at a fixed zoom. Compare his height with the board width. Repeat while zooming out and turning. Target him and use `/doclock debug` to check the estimated camera depth. Compare `/doclock billboard screen` with `/doclock billboard world` and confirm the percentage survives both changes. Check all three boards above Thamarian with the default UI and ElvUI.
 
-On a Horde character, check Brix Xizzix (262502) on Skywatcher Plateau and the Windshapers Dockmaster (275270) on Zephras Isle. Confirm the speaker and exact arrival text. Time two successive arrivals at the same dock. Voyager models a 320.417-second circuit and Nauticus models 347 seconds. Preserve the source-specific clocks until measurements establish which best fits the live service.
+After a fresh Skycutter ride, check Brix Xizzix (262502) on Skywatcher Plateau and the Windshapers Dockmaster (275270) on Zephras Isle. Compare both arrivals and boarding windows with the actual airship over several cycles. Use a wall clock through loading screens. Confirm the speaker and exact arrival text.
 
 With an empty route, use `/doclock sync` before and after a nearby Nauticus player shares a calibration. Check for an increased estimate count and a tilde on both boards. On the station board look for gold **SCHEDULED** or green **BOARDING** and matching countdown digits. The overhead estimate stays gray. Confirming a station time should remove the tilde without shifting the digits. Compare both directions with the vessel and with Nauticus. Repeat with `/doclock sync off`. Confirm there are no outgoing Nauticus messages and no change to channel membership.
 
@@ -114,6 +118,14 @@ Change a west pier sign to another departure in Settings. Use `/doclock unbind w
 On a future crossing with a loading screen, check that the station board retains its position and filter and that countdowns stay current. Close the board and confirm it stays closed through another crossing.
 
 Left-click the minimap watch. Check the known departures, move the panel and close it with Escape. Verify right-click opens size and sound settings and the watch can move around the minimap. Check that `/doclock tick 5` clicks at displayed seconds ending in 5 and 0. On the large board, follow the first countdown.
+
+Approach Stormwind’s tram entrance at 66.25, 34.28. Within 50 yards, check for **TRAM NEAR** or **TRAM FAR** above the countdown, even with dockmaster boards off. Check that **ARRIVES IN** changes to **BOARD NOW** for a learned time or **LEAVES IN** for an estimate. Verify the heading switches at departure. **NEAR** should be the first track you reach.
+
+Use `/doclock tram` inside the station. Ride one car without moving, then check for a ride entry on that rail. Check that the clock for that car loses its tilde at both stations and survives a reload. Ride the other track to check its correction independently. If the client reports an unavailable position, the previous timings should stay intact.
+
+Check for **TRAM NEAR** or **TRAM FAR** over Lomac Gearstrip (4081) in Ironforge. Approach 73.45, 50.45 and check that the matching screen board appears within 30 yards. Verify a single roll sound when the track changes. Turn away from Lomac to check that the screen countdown continues.
+
+Inside the tram, face down the tunnel at Monty (12997) and Nipsy (13018). At both stations compare the amber arrow with the arriving car, watch it turn green while the doors are open and check that the arrow switches sides at departure. Target the NPC and use `/doclock debug` to compare the estimate with the doors.
 
 Compare Arcanist Laurain and the High Order Dockmaster with the actual Skycutter. Check the standalone English arrival announcement and a separate ride. Enable **Show untimed routes** and check that the two stops move into the countdown list. Compare all four size sliders and check scaling in ElvUI.
 

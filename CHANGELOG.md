@@ -11,6 +11,9 @@
 
 ### Screen and dockmaster boards
 
+- Ride each Deeprun Tram car to correct its timing at both stations. Stand still from before departure through arrival. Use `/doclock tram` to check the two tracks and `/doclock tram reset` to clear the corrections.
+- Both city screen boards show **TRAM NEAR** or **TRAM FAR** above the arrival and boarding countdowns. Look within 50 yards of **66.25, 34.28** in Stormwind or 30 yards of **73.45, 50.45** in Ironforge. Lomac Gearstrip also shows the Ironforge board.
+- Inside the Deeprun Tram, Monty and Nipsy show a countdown between two track arrows. Face down the tunnel from the entrance. Amber means approaching and green means boarding.
 - Nearby countdowns appear at the top of the screen and above visible dockmaster nameplates. Both displays start on. Turn either off in Settings or use `/doclock screen off` or `/doclock dockmasters off`.
 - Set the size of the station, map, screen and overhead boards independently from 50% to 150%. Screen and overhead boards both inherit your previous small board size.
 - Move all nearby screen countdowns together with **Screen position** or `/doclock anchor -120 85`. Use **Reset** or `/doclock anchor reset` to return to the top center.
@@ -28,6 +31,7 @@
 
 ### Timings and sharing
 
+- Updated the Mulgore–Zephras Isle Skycutter to a measured 6:18.5 circuit with about one minute at each dock. Existing sightings with a recognizable arrival or departure carry over.
 - OneForAll Forever can supply estimates for all 25 departures. Dock O’Clock uses them only when no other timing is available and never shares them.
 - Use `/doclock sync stats` to see received reports, accepted timings, delayed replies and each channel’s last send error across sessions. `/doclock sync reset` clears the character’s totals and keeps saved timings.
 - Nearby sends wait for WoW to report YELL support. On Forever 1.60.1, **YELL unavailable** is expected. Guild, group and Battle.net sharing continue independently.

@@ -376,7 +376,7 @@ local function visibleVisit(key, stop, attaching, position)
     -- New polls give us new stop records. Skip unrelated nameplate events.
     if not attaching and visit and visit.sample == stop then return visit, false end
     local restore = attaching and visit ~= nil
-    if ns.Signs and ns.Signs.StopOf(key) then
+    if stop.tramInside or (ns.Signs and ns.Signs.StopOf(key)) then
         visit = visit or { source = "sign" }
         if attaching and visit.peak and visit.peak >= MIN_WALK_OUT then
             local yards = displacement(visit, position)
@@ -493,7 +493,7 @@ local function show(unit, plate, key, stop, rowOffset, stack, position, silent)
     -- The screen copy owns the sound for this stop even if the plate
     -- appears later or disappears partway through an opening roll.
     label.silent = silent
-    ns.Display.Update(label, stop.destination, stop.state, restore)
+    ns.Display.Update(label, stop.destination, stop.state, restore, stop)
     visits[key] = visit
     return true
 end

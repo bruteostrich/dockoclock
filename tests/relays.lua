@@ -73,7 +73,8 @@ sync.Receive("VYF1", "~RR|v=1.0.3|m=800|h=000000", "YELL", "Asker")
 local expected = { ["303"] = 0, ["241"] = 3 }
 for _, code in ipairs({ "11167", "11391", "11398", "11457", "11616", "285", "292", "293", "301", "302" }) do
     expected[code] = 2
-    assert(sync.Receive("VYF1", "~RS|ttl=0|d=" .. code .. ":60:1:abcd", "GUILD", "Member" .. code))
+    local epoch = code == "11457" and math.floor((((now-1)*1000.0 - 149436) % 320417) / 1000 + 0.5) or 60
+    assert(sync.Receive("VYF1", "~RS|ttl=0|d=" .. code .. ":" .. epoch .. ":1:abcd", "GUILD", "Member" .. code))
 end
 assert(ledger.Observe(boat, 120000))
 sync.Publish(boat)

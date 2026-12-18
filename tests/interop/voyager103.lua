@@ -72,28 +72,32 @@ ns.Sync.Publish(boat)
 toVoyager("GUILD")
 assert(db[boat].verified and db[boat].epochMs == 76000 and db[boat].tier == 2)
 
--- Both sides should show the same stop within one second of rounding.
-local stops = 0
+-- The VYF1 clock should match Voyager within one second at every stop.
+-- The Horde Skycutter has an independent clock for local display.
+local hordeSky = "path-11457"
+local comparisons = 0
 for id, path in pairs(ns.Paths) do
     local actual = assert(vf.Data.TransitRoutes[id])
-    assert(actual.period == path.period and actual.kind == path.kind)
+    local wire = path.vyf or path
+    if id == hordeSky then assert(wire.period == 320417 and path.period == 378500) end
+    assert(actual.period == wire.period and actual.kind == path.kind)
     db[id] = db[id] or { epochMs = 24000, seenAt = seconds, verified = true }
     for i, stop in ipairs(path.stops) do
-        stops = stops + 1
-        local measured = actual.stops[i]
-        assert(stop.arrival == measured[1] and stop.departure == measured[2])
+        local measured, timing = actual.stops[i], wire.stops[i]
+        assert(timing.arrival == measured[1] and timing.departure == measured[2])
         assert(stop.map == measured[3] and stop.dockX == measured[4] and stop.dockY == measured[5])
         local service = assert(vf.Data.TransitServices[stop.id])
         assert(service.routes[1].route == id and service.routes[1][stop.side][1] == i)
         for _, offset in ipairs({ 0, 40, 120, 200, 360 }) do
             advance(offset)
             local a, d, timed, tier, route = env.VoyagerForeverAPI:GetNextArrival(stop.id, stop.side)
-            local b, e = ns.Standalone.Countdown(path, stop, db[id].epochMs, seconds)
+            local b, e = ns.Standalone.Countdown(wire, timing, db[id].epochMs, seconds)
             assert(timed and route == id and math.abs(a-b) <= 1 and math.abs(d-e) <= 1, id)
+            comparisons = comparisons + 1
         end
     end
 end
-assert(stops == 25)
+assert(comparisons == 125)
 
 -- Voyager's real local calibration -> guild packet -> Dock O'Clock.
 db, mailbox, jobs = {}, {}, {}
@@ -178,6 +182,35 @@ assert(ns.Sync.ReceiveFriend("VYF1", assert(mailbox.Rider), 42))
 received = assert(ns.Ledger.Get(inbound))
 assert(received.verified and received.tier == 2 and received.epochMs == 46000)
 
+-- A Voyager rider reports 11s after leaving Zephras. The wire rounds
+-- offsets to seconds, so allow half a second across either cycle boundary.
+do
+    local function closePhase(actual, expected, period)
+        local delta = (actual - expected) % period
+        assert(math.min(delta, period - delta) <= 500)
+    end
+    advance(5)
+    mailbox = {}
+    local departed = (seconds - 11) * 1000.0
+    vf.Gossip:OnLocalCalibration(hordeSky, (departed - 252208) % 320417, seconds)
+    assert(ns.Sync.ReceiveFriend("VYF1", assert(mailbox.Rider), 42))
+    local report = assert(ns.Ledger.Get(hordeSky))
+    assert(report.source == "peer" and report.verified and report.seenAt == seconds)
+    closePhase(report.epochMs, departed - 223390, 378500)
+
+    -- In the opposite direction a fresh Voyager recipient must see the
+    -- original VYF1 departure offset for Mulgore.
+    advance(215)
+    mailbox, db[hordeSky] = {}, nil
+    departed = (seconds - 11) * 1000.0
+    assert(ns.Ledger.Observe(hordeSky, departed - 60295))
+    ns.Sync.Publish(hordeSky)
+    events.BN_CHAT_MSG_ADDON("VYF1", assert(mailbox.Sailor), "WHISPER", 73)
+    local sighting = assert(db[hordeSky])
+    assert(sighting.verified and sighting.seenAt == seconds)
+    closePhase(sighting.epochMs, departed - 138436, 320417)
+end
+
 -- Keep the measured route even after Voyager drops its sighting. Only the
 -- proximity rows are synthetic here. Actual GetNextArrival returns untimed
 -- numbers when its database is empty, which must never become the clock.
@@ -249,12 +282,13 @@ end
 
 -- Both real services name their separate island docks Valanaar Skydocks.
 db["path-11398"] = { epochMs = 91000, seenAt = seconds, tier = 2, verified = true }
-db["path-11457"] = { epochMs = 57000, seenAt = seconds, tier = 2, verified = true }
+local leftIsland = (seconds - 11) * 1000.0
+db[hordeSky] = { epochMs = (leftIsland - 252208) % 320417, seenAt = seconds, tier = 2, verified = true }
 for _, entry in ipairs({
     {256306, "airship-zephras-dalaran", "b", "Zephras Isle", "path-11398"},
     {275269, "airship-zephras-dalaran", "a", "Dalaran", "path-11398"},
-    {262502, "airship-zephras-mulgore", "b", "Zephras Isle", "path-11457"},
-    {275270, "airship-zephras-mulgore", "a", "Mulgore", "path-11457"},
+    {275270, "airship-zephras-mulgore", "a", "Mulgore", hordeSky},
+    {262502, "airship-zephras-mulgore", "b", "Zephras Isle", hordeSky},
 }) do
     local npc, sky, direction, destination, path = entry[1], entry[2], entry[3], entry[4], entry[5]
     local key = assert(ns.Routes.ByCreature[npc])
@@ -264,7 +298,24 @@ for _, entry in ipairs({
     end
     local row = assert(ns.Voyager.Read({}, GetTime())[key])
     assert(row.destination == destination and row.state.routeId == path and row.state.seconds)
-    assert(ns.Ledger.Get(path).epochMs == db[path].epochMs)
+    local record = assert(ns.Ledger.Get(path))
+    if path == hordeSky then
+        assert(record.source == "voyager" and record.epochMs == (leftIsland - 223390) % 378500)
+        assert(row.record == record and row.state.seconds == (direction == "b" and 145 or 308))
+        if direction == "b" then
+            -- Voyager predicts a different arrival and departure. The
+            -- corrected countdown should take priority for both phases.
+            local rawArrival, _, timed = provider:GetNextArrival(sky, direction)
+            assert(timed and rawArrival ~= row.state.seconds and row.state.phase == "waiting")
+            seconds = seconds + 145
+            local boarding = ns.Voyager.Read({[key] = row}, GetTime())[key]
+            local _, rawDeparture = provider:GetNextArrival(sky, direction)
+            assert(boarding.state.phase == "boarding" and boarding.state.seconds == 60)
+            assert(rawDeparture ~= boarding.state.seconds)
+        end
+    else
+        assert(record.epochMs == db[path].epochMs)
+    end
 end
 
 -- Voyager's local list can omit both Horde Skycutter stops on Alliance.

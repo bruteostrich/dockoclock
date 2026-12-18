@@ -40,7 +40,8 @@ local function frame(channel)
 end
 local function fresh()
     outbox, jobs, stored, received = {}, {}, {}, {}
-    local addon = { Paths = ns.Paths, Ledger = { ValidReport = ns.Ledger.ValidReport, FRESH = ns.Ledger.FRESH } }
+    local addon = { Paths = ns.Paths, Ledger = { ValidReport = ns.Ledger.ValidReport,
+        Rebase = ns.Ledger.Rebase, FRESH = ns.Ledger.FRESH } }
     function addon.Ledger.Get(k) return stored[k] end
     function addon.Ledger.Receive(...)
         received[#received + 1] = { ... }
@@ -96,12 +97,16 @@ assert(sync.Receive("VYF1", wire, "YELL", "Rider-Realm"))
 assert(received[1][1] == boat and received[1][2] == 0 and received[1][3] == now - 179)
 assert(not sync.Receive("VYF1", wire, "YELL", "Rider-Realm"))
 assert(#received == 1 and #outbox == 0)
-local remote = "~RS|ttl=3|x=-14250|y=550|d=241:351:4:AbCd+1234,302:1750000000:19:cafe,11457:57:0:dead"
+local function legacyRide()
+    return math.floor(((now * 1000.0 - 252208 - 11000) % 320417) / 1000 + 0.5)
+end
+local remote = "~RS|ttl=3|x=-14250|y=550|d=241:351:4:AbCd+1234,302:1750000000:19:cafe,11457:" .. legacyRide() .. ":0:dead"
 assert(sync.Receive("VYF1", remote, "YELL", "Other"))
 assert(#received == 4 and received[2][1] == boat and received[2][2] == 351000)
 assert(received[2][4] == "Other" and received[2][5] == "YELL" and received[2][6] == "abcd+1234")
 assert(received[3][1] == zeppelin and received[3][2] == 1750000000000.0)
-assert(received[4][1] == "path-11457" and received[4][2] == 57000)
+local expectedRide = (now * 1000.0 - 223390 - 11000) % 378500
+assert(received[4][1] == "path-11457" and math.abs(received[4][2] - expectedRide) <= 500)
 assert(sync.Receive("VYF1", "~RS|ttl=0|d=path-302:48:0:0012", "GUILD", "Member"))
 
 -- Exercise all five VYF1 SafeByte substitutions before native inflation.
@@ -185,10 +190,12 @@ assert(frame("GUILD"):find("|m=8|", 1, true))
 sync = fresh()
 assert(sync.Start())
 stored["path-11398"] = { source = "local", verified = true, seenAt = now, epochMs = 91000 }
-stored["path-11457"] = { source = "local", verified = true, seenAt = now, epochMs = 57000 }
+stored["path-11457"] = { source = "local", verified = true, seenAt = now,
+    epochMs = (now * 1000.0 - 223390 - 11000) % 378500 }
+local expectedWire = legacyRide()
 sync.Receive("VYF1", "~RR|v=1.0.3|m=8|h=000000", "GUILD", "Customer")
 advance(5)
-assert(frame("GUILD"):match("^~RS|ttl=0|d=11457:57:5:%x%x%x%x$"))
+assert(frame("GUILD"):match("^~RS|ttl=0|d=11457:" .. expectedWire .. ":5:%x%x%x%x$"))
 for _, kind in ipairs({ "RAID", "INSTANCE_CHAT" }) do
     sync = fresh()
     assert(sync.Start())

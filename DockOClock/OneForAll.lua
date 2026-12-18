@@ -54,12 +54,8 @@ function OneForAll.Get(id)
     return cache[id]
 end
 
--- Match OneForAll.TransportTime's server clock. The 32-bit millisecond
--- counter wraps about every 49.7 days. Recompute the origin for each
--- sample so a board left open across the boundary follows the new loop.
-local WRAP = 4294967296.0
 function OneForAll.Predict(key, record, server)
-    local origin = math.floor((server - 1) * 1000.0 / WRAP) * WRAP
+    local origin = ns.Standalone.ClockOrigin(server)
     return ns.Standalone.Countdown(record, record.stops[key], origin, server)
 end
 

@@ -12,12 +12,48 @@ local function number(value)
     return type(value) == "number" and value >= 0 and value < math.huge
 end
 
+-- A cycle offset alone cannot be rescaled. Recover the actual dock event
+-- at the observation time, then express that same instant on the other
+-- timetable. VYF1 rounds to seconds, including at a cycle boundary.
+function Ledger.Rebase(from, to, epochMs, seenAt)
+    if not number(epochMs) or not number(seenAt) or seenAt > GetServerTime() then return end
+    local stamp = seenAt * 1000.0
+    if epochMs > from.period + 500 and (epochMs < 1e12 or epochMs > stamp + 1000) then return end
+    local phase = (stamp - epochMs) % from.period
+    for i, stop in ipairs(from.stops) do
+        -- Dock announcements are immediate. Deck observations arrive
+        -- during acceleration, or later in the first minute for Voyager.
+        local arrival = (phase - stop.arrival + 1000) % from.period - 1000
+        if arrival <= 1000 then
+            return (stamp - arrival - to.stops[i].arrival) % to.period
+        end
+        local ride = (phase - stop.departure + 1000) % from.period - 1000
+        if ride <= 60000 then
+            return (stamp - ride - to.stops[i].departure) % to.period
+        end
+    end
+end
+
+local function save(id, epoch, seenAt, source, verified, tier)
+    local path = ns.Paths[id]
+    records[id] = { epochMs = epoch, seenAt = seenAt, source = source, verified = verified, tier = tier,
+        periodMs = path.vyf and path.period or nil }
+end
+
 -- A cycle offset remains useful across logins. Only invalid data is removed.
 function Ledger.Get(id)
     local entry, path = records[id], ns.Paths[id]
     if type(entry) == "table" and path and number(entry.epochMs) and entry.epochMs < path.period
         and (entry.source == "local" or entry.source == "peer" or entry.source == "voyager")
         and type(entry.verified) == "boolean" and number(entry.seenAt) and entry.seenAt <= GetServerTime() then
+        if path.vyf and entry.periodMs ~= path.period then
+            -- Untagged saves predate the correction. Keep the original age
+            -- and trust. Leave ambiguous saves intact until a new sighting.
+            if entry.periodMs and entry.periodMs ~= path.vyf.period then return end
+            local epoch = Ledger.Rebase(path.vyf, path, entry.epochMs, entry.seenAt)
+            if not epoch then return end
+            entry.epochMs, entry.periodMs = epoch, path.period
+        end
         if (entry.tier ~= 1 and entry.tier ~= 2 and entry.tier ~= 3)
             or (entry.source == "peer" and entry.tier == 1) then
             -- Older records can lack a tier. Only a local ride has tier 1.
@@ -59,7 +95,7 @@ end
 function Ledger.Observe(id, epochMs)
     local now, path = GetServerTime(), ns.Paths[id]
     if not path or not number(epochMs) or epochMs > (now + 1) * 1000.0 then return false end
-    records[id] = { epochMs = epochMs % path.period, seenAt = now, source = "local", verified = true, tier = 1 }
+    save(id, epochMs % path.period, now, "local", true, 1)
     votes[id], origins[id] = nil, nil
     return true
 end
@@ -77,7 +113,7 @@ local function independent(first, second)
 end
 
 local function store(id, epoch, seenAt, tier, verified, origin)
-    records[id] = { epochMs = epoch, seenAt = seenAt, source = "peer", verified = verified, tier = tier }
+    save(id, epoch, seenAt, "peer", verified, tier)
     origins[id] = origin
     if verified then votes[id] = nil end
     return true, verified
@@ -134,7 +170,7 @@ function Ledger.Import(id, epochMs, seenAt, tier, verified)
             end
         end
     end
-    records[id] = { epochMs = epoch, seenAt = seenAt, source = "voyager", verified = verified, tier = tier }
+    save(id, epoch, seenAt, "voyager", verified, tier)
     votes[id], origins[id] = nil, nil
     return records[id]
 end

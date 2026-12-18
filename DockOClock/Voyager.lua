@@ -18,8 +18,13 @@ local function remember(id)
     if issecretvalue and (issecretvalue(route.routeId) or issecretvalue(route.periodMs)
         or issecretvalue(route.epochMs) or issecretvalue(route.seenAt)
         or issecretvalue(route.trustTier) or issecretvalue(route.verified)) then return end
-    if route.routeId ~= id or route.periodMs ~= ns.Paths[id].period then return end
-    return ns.Ledger.Import(id, route.epochMs, route.seenAt, route.trustTier, route.verified)
+    if route.routeId ~= id then return end
+    local path, epoch = ns.Paths[id], route.epochMs
+    if path.vyf and route.periodMs == path.vyf.period then
+        epoch = ns.Ledger.Rebase(path.vyf, path, epoch, route.seenAt)
+        if not epoch then return end
+    elseif route.periodMs ~= path.period then return end
+    return ns.Ledger.Import(id, epoch, route.seenAt, route.trustTier, route.verified)
 end
 
 function Voyager.RefreshRoutes()
@@ -101,12 +106,15 @@ function Voyager.Read(previous, now)
             stop.state = ns.Timing.Evaluate(prior, now, key, arrival, departure, timed, tier, routeId, age,
                 record and not record.verified)
         end
-        -- A failed, untimed or invalid result cannot erase a known cycle.
-        -- Recalculate from server time instead of freezing the last digits.
+        -- Prefer the corrected clock on every board, even when Voyager
+        -- also returned a live countdown computed on its older schedule.
+        local saved
         if info and (useSaved or not stop.state.seconds) then
-            local saved = record or ns.Standalone.Record(info.path)
-            if saved then ns.Standalone.Apply(stop, key, previous[key], now, GetServerTime(), saved) end
+            saved = record or ns.Standalone.Record(info.path)
+        elseif info and ns.Paths[info.path].vyf then
+            saved = record or ns.Ledger.Get(info.path)
         end
+        if saved then ns.Standalone.Apply(stop, key, previous[key], now, GetServerTime(), saved) end
     end
     return active
 end

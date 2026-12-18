@@ -30,6 +30,7 @@ function CreateFrame(_, _, plate)
         function tex:Show() self.shown = true end
         function tex:Hide() self.shown = false end
         function tex:SetVertexColor(r,g,b) self.r, self.g, self.b = r,g,b end
+        function tex:SetColorTexture(r,g,b,a) self:SetVertexColor(r,g,b); self.a = a end
         function tex:SetTexCoord(l,r,t,b)
             assert(l > 0 and t > 0 and r < 1 and b < 1)
             assert((r-l)*512 == 60 and (b-t)*512 == 30)
@@ -192,3 +193,107 @@ for i = 0, 10 do
         assert(clock() == (i == 4 and "01:00" or "00:55"))
     else assert(#sounds == before) end
 end
+
+-- Interior tram cabinets reuse the frame. Only the track lights and two
+-- centered fields remain. The lights can switch without a countdown tick.
+display.Clear(label)
+local tram = {tramInside=true, tramSide="left"}
+local waiting = evaluate(nil, now, "tram", 42, 60, true)
+display.Update(label, "Stormwind", waiting, true, tram)
+local signals = assert(label.signals)
+local used = #textures
+assert(label.tramBack.shown and label.destination.text == "")
+for _, cell in ipairs(label.destination) do assert(not cell.top.shown and not cell.bottom.shown) end
+assert(read(label.status,56,132) == "ARRIVES IN" and read(label.clock,61,122) == "00:42")
+local function checkArrow(arrow, lit, boarding)
+    assert(#arrow > 0)
+    for i, lamp in ipairs(arrow) do
+        local bulb = lamp.bulb
+        assert(bulb.shown and lamp.halo.shown == lit)
+        assert(bulb.x + bulb.w/2 < 56 or bulb.x - bulb.w/2 > 188)
+        assert(arrow[i].bulb.x + (arrow == signals.left and signals.right or signals.left)[i].bulb.x == 244)
+        if not lit then assert(bulb.r < .25 and bulb.g < .25)
+        elseif boarding then assert(bulb.g == 1 and bulb.r < .6)
+        else assert(bulb.r == 1 and bulb.g > .6 and bulb.b < .35) end
+    end
+end
+checkArrow(signals.left, true)
+checkArrow(signals.right, false)
+local beforeSwitch = #sounds
+tram.tramSide = nil
+display.Update(label, "Stormwind", waiting, false, tram)
+checkArrow(signals.left, false)
+checkArrow(signals.right, false)
+tram.tramSide = "right"
+display.Update(label, "Stormwind", waiting, false, tram)
+checkArrow(signals.left, false)
+checkArrow(signals.right, true)
+assert(#sounds == beforeSwitch and not frame.update and #textures == used)
+run(now + 42)
+display.Update(label, "Stormwind", evaluate(nil,now,"tram",0,18,true), false, tram)
+checkArrow(signals.right, true, true)
+assert(frame.update)
+run(now + 2.2)
+assert(read(label.status,56,132) == "BOARD NOW " and read(label.clock,61,122) == "00:18")
+display.Update(label, "Stormwind", evaluate(nil,now,"tram",0,12,true,nil,"tram",nil,true), false, tram)
+checkArrow(signals.left, false)
+checkArrow(signals.right, true, true)
+run(now + 2.2)
+assert(read(label.status,56,132) == "LEAVES IN " and read(label.clock,61,122) == "~00:12")
+display.Update(label, "Stormwind", evaluate(nil,now,"tram"), false, tram)
+checkArrow(signals.left, false)
+checkArrow(signals.right, false)
+assert(read(label.clock,61,122) == "--:--")
+display.Clear(label)
+for i = 2,#textures do assert(not textures[i].shown) end
+display.Update(label, "Ironforge", waiting, true, {tramInside=false})
+assert(title()=="IRONFORGE" and status()=="ARRIVES IN" and clock()=="00:42")
+assert(not label.tramBack.shown and not label.tramLayout)
+display.Update(label, "Ironforge", waiting, false, {tramInside=false})
+assert(not frame.update)
+display.Update(label, "Stormwind", waiting, true, tram)
+assert(label.tramBack.shown and label.destination.text == "" and #textures == used)
+checkArrow(signals.right, true)
+
+-- Both city boards reuse the regular destination, status and clock slots.
+-- A learned Stormwind trip should turn green at arrival, with no lamps.
+local function city(destination, track, arrival, leave, estimate, restore)
+    local side = destination == "Ironforge" and "a" or "b"
+    local state = evaluate(nil, now, "tram-entrance:" .. side, arrival, leave, true, nil, "tram", nil, estimate)
+    state.tramTitle = "TRAM " .. track
+    display.Update(label, destination, state, restore)
+end
+city("Ironforge", "NEAR", 1, 13, false, true)
+assert(not label.tramBack.shown and title() == "TRAM NEAR")
+assert(status() == "ARRIVES IN" and clock() == "00:01")
+for _, arrow in ipairs({signals.left, signals.right}) do
+    for _, lamp in ipairs(arrow) do assert(not lamp.bulb.shown and not lamp.halo.shown) end
+end
+run(now + 3)
+local beforeArrival = #sounds
+city("Ironforge", "NEAR", 0, 12, false)
+run(now + 2.2)
+assert(title() == "TRAM NEAR" and status() == "BOARD NOW " and clock() == "00:12")
+assert(label.status[1].top.g > label.status[1].top.r)
+assert(sounds[#sounds] == "Change" and #sounds == beforeArrival + 1)
+run(now + 12)
+city("Ironforge", "FAR", 58, 72, false)
+run(now + 2.2)
+assert(sounds[#sounds] == "Change" and #sounds == beforeArrival + 2)
+assert(title() == "TRAM FAR " and status() == "ARRIVES IN" and clock() == "00:58")
+display.Clear(label)
+display.Update(label, "Ratchet", waiting, true)
+assert(not label.tramBack.shown and title()==" RATCHET " and status()=="ARRIVES IN" and clock()=="00:42")
+
+-- A track change on the Ironforge board flips the existing heading.
+-- It should never restart the opening sound or disturb the clock layout.
+display.Clear(label)
+run(now + 3)
+city("Stormwind", "FAR", 0, 1, true, true)
+assert(title() == "TRAM FAR " and status() == "LEAVES IN " and clock() == "~00:01")
+run(now + 1)
+local beforeSwitch = #sounds
+city("Stormwind", "NEAR", 58, 71, true)
+run(now + 2.2)
+assert(#sounds == beforeSwitch + 1 and sounds[#sounds] == "Change")
+assert(title() == "TRAM NEAR" and status() == "ARRIVES IN" and clock() == "~00:58")

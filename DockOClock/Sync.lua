@@ -227,7 +227,15 @@ local function entry(path, now)
     if age < 0 or age >= ns.Ledger.FRESH then return end
     local hash = record.source == "local" and origin
         or (ns.Ledger.Origin and ns.Ledger.Origin(path)) or "0000"
-    return string.format("%s:%d:%d:%s", path:sub(6), phaseOf(path, record), age, hash)
+    -- VYF1 has no field for a custom period. Send the same observed
+    -- departure or announcement using the receiving client's clock.
+    local route, phase = ns.Paths[path], phaseOf(path, record)
+    if route.vyf then
+        local epoch = ns.Ledger.Rebase(route, route.vyf, record.epochMs, record.seenAt)
+        if not epoch then return end
+        phase = math.floor(epoch / 1000 + 0.5)
+    end
+    return string.format("%s:%d:%d:%s", path:sub(6), phase, age, hash)
 end
 
 -- Deduplicate gossip per channel, route and ten-second phase bucket.
@@ -533,6 +541,11 @@ local function receiveTiming(item, channel, sender, ttl, now, seenPaths)
     if not bits[path] or not ns.Paths[path] then return reject(channel, "route") end
     if seenPaths[path] then return reject(channel, "duplicate") end
     local epochMs, seenAt = tonumber(epoch) * 1000.0, now - tonumber(age)
+    local route = ns.Paths[path]
+    if route.vyf then
+        epochMs = ns.Ledger.Rebase(route.vyf, route, epochMs, seenAt)
+        if not epochMs then return reject(channel, "invalid") end
+    end
     local valid, problem = ns.Ledger.ValidReport(path, epochMs, seenAt, now)
     if not valid then return reject(channel, problem) end
     seenPaths[path] = true

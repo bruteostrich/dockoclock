@@ -87,3 +87,24 @@ end
 local wrap = math.floor(419 * 2^32 / 1000)
 for offset = -1, 2 do check(wrap + offset) end
 for offset = 15, 510, 15 do check(wrap + offset) end
+
+-- The two platforms swap north and south. Check every second of an
+-- entire tram loop on each side of the server counter rollover.
+for offset = -144, 144 do
+    server = wrap + offset
+    local side, arrival, departure = ns.Standalone.NextTram(server)
+    local function platform(map, dest, left, right)
+        local state, seconds, uncertainty = client.TransportTime(map, dest, server)
+        assert(uncertainty == 2)
+        assert((arrival == 0) == (state == "dock"), dest .. " at " .. server)
+        assert((arrival > 0 and arrival or departure) == math.ceil(seconds), dest .. " at " .. server)
+        local stops = client.TRANSPORT_TIMES.at[map .. ":" .. dest]
+        local track = side == "left" and left or right
+        local data = client.TRANSPORT_TIMES.routes[track]
+        local stop = data[stops[1][1] == track and stops[1][2] or stops[2][2]]
+        local dwell = (stop[2] - stop[1]) % data.period
+        assert(departure == math.ceil(seconds + (arrival > 0 and dwell or 0)))
+    end
+    platform(1455, "Stormwind City", "TRAM_S", "TRAM_N")
+    platform(1453, "Ironforge", "TRAM_N", "TRAM_S")
+end

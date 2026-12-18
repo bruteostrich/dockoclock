@@ -26,7 +26,7 @@ local function visible(stops, mine)
     local shown = {}
     for key, row in pairs(stops) do
         local info = ns.Standalone.Stop(key)
-        local faction = info and ns.Paths[info.path].faction
+        local faction = row.faction or (info and ns.Paths[info.path].faction)
         if not faction or faction == mine then shown[key] = row end
     end
     return shown
@@ -77,6 +77,8 @@ local function poll()
     local now = GetTime()
     ns.Nauticus.Poll(GetServerTime())
     nearby = read(nearby, now)
+    local server = GetServerTime()
+    ns.Standalone.AddTramBoards(nearby, now, server)
     -- Screen and attendant ranges can overlap in either direction.
     -- Keep one timing sample and track each range across polls.
     screenArea, active = {}, {}
@@ -84,7 +86,6 @@ local function poll()
         if not row.dockOnly then screenArea[key] = row end
         if not row.screenOnly then active[key] = row end
     end
-    local server = GetServerTime()
     remote = ns.Signs.Remote(active, remote, now, server)
     ns.World.Poll(active, now, server)
     if settings.showDockmasters and (next(active) or next(remote)) then ns.Plates.Reconcile() end
@@ -168,6 +169,7 @@ local function login()
     settings.sync = settings.sync ~= false
     if ns.SharingStats then ns.SharingStats.Start(settings) end
     local realm = ns.Ledger.Start()
+    ns.Standalone.StartTram(realm, settings)
     ns.Nauticus.Start(realm)
     -- Only one addon on this client should answer VYF1 requests.
     voyager = ns.Voyager.Connect(changed)
@@ -196,12 +198,14 @@ events:SetScript("OnEvent", function(_, event, unit, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         cancelPoll()
         ns.Observer.Reset()
+        ns.Standalone.StopTram()
         nearby, screenArea, active, remote, inWorld = {}, {}, {}, {}, true
         ns.Station.Resume()
         poll()
     elseif event == "PLAYER_LEAVING_WORLD" then
         cancelPoll()
         ns.Observer.Reset()
+        ns.Standalone.StopTram()
         nearby, screenArea, active, remote, inWorld = {}, {}, {}, {}, false
         ns.Station.Suspend()
         if ns.MapBoards then ns.MapBoards.Hide() end
@@ -256,6 +260,7 @@ local function debugTarget()
     end
     local all = view()
     local stop = all[key]
+    if stop and stop.tramInside then side = stop.tramSide end
     local age = stop and stop.state.age
     local source = voyager and ("Voyager " .. ns.Voyager.Status()) or "standalone"
     if stop and stop.record then
@@ -277,7 +282,9 @@ local function debugTarget()
     message(string.format("NPC %s · map %s · service %s · side %s · age %s · %s · %s · %s%s",
         id or "unavailable", mapID(), service or "unmapped", side or "-",
         age and (age .. "s") or "unknown", source, sharingStatus(), display, sound))
-    if boards and #boards > 1 then
+    if stop and stop.tramInside then
+        message("Facing down the tunnel · " .. side .. " track · " .. stop.state.text)
+    elseif boards and #boards > 1 then
         for i = #boards, 1, -1 do
             local row = all[ns.Signs.StopOf(boards[i]) or boards[i]]
             if row then
@@ -432,6 +439,9 @@ SlashCmdList.DOCKOCLOCK = function(input)
         message(status)
     elseif cmd == "debug" then
         debugTarget()
+    elseif cmd == "tram" then
+        message(ns.Standalone.TramStatus(arg == "reset"))
+        if arg == "reset" then changed() end
     elseif cmd == "sync" then
         if arg == "stats" or arg == "reset" then
             if not ns.SharingStats then return message("Restart WoW to load the sharing diagnostics.") end
@@ -449,6 +459,6 @@ SlashCmdList.DOCKOCLOCK = function(input)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off/stats/reset")
+        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, tram [reset], world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off/stats/reset")
     end
 end

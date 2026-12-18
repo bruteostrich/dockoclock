@@ -100,7 +100,7 @@ SlashCmdList.DOCKOCLOCK("sync on")
 wide(safe, "NauticusSync119")
 assert(#c.Departures.List(now) == 9 and c.Nauticus.Get("path-241"))
 assert(not c.Nauticus.Get("path-302"), "a requested route acquired a timer")
-assert(c.Ledger.Observe(path, now * 1000.0 - 222196))
+assert(c.Ledger.Observe(path, now * 1000.0 - c.Paths[path].stops[2].arrival))
 local ride = c.Ledger.Get(path)
 now = now + 86400
 assert(c.Standalone.Record(path) == ride)

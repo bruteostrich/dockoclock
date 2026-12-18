@@ -32,6 +32,81 @@ local function passenger()
     return ok and number(speed) and speed == 0
 end
 
+-- Trams run along two straight rails at about 42 yd/s. A passenger's
+-- position on the car shifts both endpoints by the same amount. Measure
+-- the transition out of rest, not the crossing of a fixed platform point.
+local ride
+function Observer.ResetTram()
+    ride = nil
+end
+
+local function stationAt(y)
+    if math.abs(y - 9) <= 80 then return "if" end
+    if math.abs(y - 2492) <= 80 then return "sw" end
+end
+
+local function waitForTram(track, now, server, x, y)
+    local station = stationAt(y)
+    if not station then return Observer.ResetTram() end
+    ride = { track = track, station = station, x = x, y = y, since = now, still = now,
+        last = now, server = server, offset = server - now, distance = 0 }
+end
+
+function Observer.TramSample(now, server, x, y, map)
+    if not number(map) or map ~= 369 or not number(x) or not number(y)
+        or not number(now) or not number(server) or not passenger() then
+        return Observer.ResetTram()
+    end
+    local track = math.abs(x - 4.5) <= 12 and "north" or math.abs(x + 45.4) <= 12 and "south"
+    if not track then return Observer.ResetTram() end
+    local w = ride
+    if not w or w.track ~= track or math.abs(x - w.x) > 2 or now < w.last
+        or now - w.last > 1.5 or math.abs(server - now - w.offset) > 1.5 then
+        return waitForTram(track, now, server, x, y)
+    end
+    local dt = now - w.last
+    if dt < 0.05 then return end
+    -- Bracket a server second boundary to align the fractional motion
+    -- times with the whole-second clock used by the countdowns.
+    if server == w.server + 1 and dt <= 0.4 then
+        w.offset = server - (now + w.last) / 2
+    end
+    w.last, w.server = now, server
+    local distance = (y - w.y) * (w.station == "if" and 1 or -1)
+    if math.abs(distance) <= 0.2 and w.distance == 0 then
+        w.still = now
+        return
+    end
+    local step = distance - w.distance
+    if w.still - w.since < 1 or step < -0.2 or step > 60 * dt + 12 then
+        return waitForTram(track, now, server, x, y)
+    end
+    if not w.left then w.left = (now + w.still) / 2 end
+    local elapsed = now - w.left
+    if (not w.departed and elapsed > 5) or elapsed > 63 then return Observer.ResetTram() end
+    if step > 0.2 then
+        w.distance, w.moving = distance, now
+        -- The last sample usually covers only part of a tick in motion.
+        -- Interpolate that short step at the normal tunnel speed.
+        w.arrived = now - math.max(0, dt - step / 42)
+        if not w.departed and distance >= 100 and elapsed >= 2 then
+            local speed = distance / elapsed
+            if speed < 30 or speed > 55 then return Observer.ResetTram() end
+            w.departed = true
+            return track, w.station, "departure", w.left + w.offset
+        end
+    elseif w.departed and now - w.moving >= 0.6 then
+        local station = stationAt(y)
+        -- Do not confuse a position stall in the tunnel with an arrival.
+        if station and station ~= w.station and math.abs(distance - 2483) <= 8
+            and math.abs(w.moving - w.left - 59) <= 3 then
+            waitForTram(track, now, server, x, y)
+            return track, station, "arrival", w.arrived + w.offset
+        end
+        Observer.ResetTram()
+    end
+end
+
 -- Use distance to the moored vessel, not the pier or the NPC. They can
 -- differ by more than 80 yards. Keep both candidates at a shared tower.
 local function begin(now, server, x, y, map)

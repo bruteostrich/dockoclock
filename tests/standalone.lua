@@ -105,28 +105,30 @@ for id, path in pairs(ns.Paths) do
 end
 assert(count == 25)
 
--- Voyager's path order starts in Mulgore (side b). Its island stop has a
--- shorter boarding window and a separate clock from the Alliance skycutter.
+-- Two dockside cycles and both wall-clock flights. The island stop now
+-- has the same boarding window as Mulgore, independent of Dalaran.
 local sky = ns.Paths["path-11457"]
-assert(sky.period == 320417 and sky.faction == "Horde" and sky.kind == "airship")
+assert(sky.period == 378500 and sky.faction == "Horde" and sky.kind == "airship")
 local mulgore, zephras = sky.stops[1], sky.stops[2]
-assert(mulgore.side == "b" and mulgore.arrival == 78412 and mulgore.departure == 138436)
-assert(zephras.side == "a" and zephras.arrival == 222196 and zephras.departure == 252208)
+assert(mulgore.side == "b" and mulgore.departure - mulgore.arrival == 60295)
+assert(zephras.side == "a" and zephras.departure - zephras.arrival == 60295)
+assert(zephras.arrival - mulgore.departure == 102800)
+assert((mulgore.arrival - zephras.departure) % sky.period == 155110)
 local windshapers, plateau = ns.Routes.ByCreature[275270], ns.Routes.ByCreature[262502]
 assert(windshapers == "airship-zephras-mulgore:a" and plateau == "airship-zephras-mulgore:b")
 x, y, continent, faction = 1974.3, 1001.6, 2991, "Horde"
 assert(read()[windshapers].state.phase == "unknown")
-assert(ledger.Observe("path-11457", now * 1000.0 - 223208))
+assert(ledger.Observe("path-11457", now * 1000.0 - zephras.arrival - 1000))
 local island = read()
-assert(island[windshapers].destination == "Mulgore" and island[windshapers].state.seconds == 29)
+assert(island[windshapers].destination == "Mulgore" and island[windshapers].state.seconds == 60)
 assert(island[windshapers].state.phase == "boarding" and not ledger.Get("path-11398"))
 x, y, continent = -785.3, 369.3, 1
 local mainland = read(island)
-assert(mainland[plateau].destination == "Zephras Isle" and mainland[plateau].state.seconds == 176)
+assert(mainland[plateau].destination == "Zephras Isle" and mainland[plateau].state.seconds == 215)
 assert(mainland[plateau].state.phase == "waiting" and not mainland[windshapers])
 faction = "Alliance"
 local guest = read()
-assert(guest[plateau].destination == "Zephras Isle" and guest[plateau].state.seconds == 176)
+assert(guest[plateau].destination == "Zephras Isle" and guest[plateau].state.seconds == 215)
 assert(not guest[windshapers])
 x = x + 110
 assert(not read()[plateau] and read(guest)[plateau])
@@ -134,13 +136,13 @@ x = x + 6
 assert(not read(guest)[plateau])
 x, y, continent = 1974.3, 1001.6, 2991
 local visitor = read()
-assert(visitor[windshapers].destination == "Mulgore" and visitor[windshapers].state.seconds == 29)
+assert(visitor[windshapers].destination == "Mulgore" and visitor[windshapers].state.seconds == 60)
 x = x + 110
 assert(not read()[windshapers] and read(visitor)[windshapers])
 x = x + 6
 assert(not read(visitor)[windshapers])
 x, y, continent, faction = -785.3, 369.3, 1, "Horde"
-now = now + 176
+now = now + 215
 assert(read(mainland)[plateau].state.text == "Board now · Leaves in 1:00")
 
 -- Raul stands 40 yards up the pier. One ride on the circuit also
@@ -206,3 +208,16 @@ x = "restricted"
 assert(not next(read(shared)))
 UnitPosition = function() error("unavailable") end
 assert(not next(read(shared)))
+
+-- Whole server seconds that land exactly on each tram door transition.
+-- There should never be a sample with no signal or a zero departure.
+for _, sample in ipairs({
+    {1797358234, "left",  0, 13}, -- 59067 ms
+    {1797401246, "right", 59, 73}, -- 71167 ms
+    {1797386828, "right", 0, 14}, -- 129800 ms
+    {1797472268, "right", 0,  1}, -- last millisecond
+    {1797472698, "left", 60, 72}, -- cycle restart
+}) do
+    local side, arrival, departure = standalone.NextTram(sample[1])
+    assert(side == sample[2] and arrival == sample[3] and departure == sample[4])
+end

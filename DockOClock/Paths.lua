@@ -1,7 +1,7 @@
 -- Boat, zeppelin and Skycutter measurements adapted for VYF1 compatibility from
 -- Voyager: Forever 1.0.3 (HachiDog, CMaNGOS / Polestar), GPL-3.0.
--- Dock O'Clock changes, 2026-12-16: omit trajectories, derive initial headings,
--- organize boarding stops by physical path. See COPYING.txt and README.md.
+-- Dock O'Clock changes, 2026-12-18: omit trajectories, derive initial headings,
+-- organize stops by path and retime the Horde Skycutter. See COPYING.txt and README.md.
 local _, ns = ...
 ns.Paths = {}
 
@@ -49,15 +49,24 @@ ns.Paths["path-11398"] = {
     },
 }
 
--- Horde Skycutter. Mulgore is stop 1 (side b) on Voyager's path.
--- The Zephras stop has a shorter boarding window than the Mulgore stop.
+-- Phase zero is arrival in Mulgore. Two dockside cycles took 378s and
+-- 379s. Wall-clock flights took 102.80s out and 155.11s back. Split the
+-- remaining 120.59s evenly between the two roughly one-minute stops.
+-- VYF1 still uses Voyager's original offsets.
 ns.Paths["path-11457"] = {
-    period = 320417, kind = "airship", faction = "Horde",
+    period = 378500, kind = "airship", faction = "Horde",
+    vyf = {
+        period = 320417,
+        stops = {
+            { arrival = 78412, departure = 138436 },
+            { arrival = 222196, departure = 252208 },
+        },
+    },
     stops = {
         stop("airship-zephras-mulgore", "b", "Mulgore",
-            1, -786.7, 371.4, 78412, 138436, -232.2, 151.8, -802, 366.5),
+            1, -786.7, 371.4, 0, 60295, -232.2, 151.8, -802, 366.5),
         stop("airship-zephras-mulgore", "a", "Zephras Isle",
-            2991, 1953.2, 1003.3, 222196, 252208, 29.8, 113.1, 1952.5, 1019.1),
+            2991, 1953.2, 1003.3, 163095, 223390, 29.8, 113.1, 1952.5, 1019.1),
     },
 }
 

@@ -115,6 +115,11 @@ local function observe(display)
         update(board, destination, state, ...)
         board.frame.destination, board.frame.countdown = destination, state.text
         board.frame.displayTitle, board.frame.displayClock = board.destination.text, board.clock.text
+        board.frame.displayStatus = board.status.text
+        board.frame.state, board.frame.silent = state, board.silent
+        local _, stop = ...
+        board.frame.phase = state.phase
+        board.frame.tramInside, board.frame.tramSide = stop and stop.tramInside, stop and stop.tramSide
     end
     display.Clear = function(board)
         clear(board)
@@ -1360,13 +1365,13 @@ do
     local record = assert(saved["path-11457"])
     assert(record.source == "local" and record.verified and not saved["path-11398"])
     tick(1)
-    check("Mulgore", "Board now · Leaves in 0:30", windshapers)
+    check("Mulgore", "Board now · Leaves in 1:00", windshapers)
     fire("CHAT_MSG_MONSTER_YELL", line, source)
     assert(saved["path-11457"] == record)
     x, y, map = -785.3, 369.3, 1
     fire("PLAYER_ENTERING_WORLD")
     checkBillboards(1)
-    check("Zephras Isle", "Arrives in 2:56", brix)
+    check("Zephras Isle", "Arrives in 3:35", brix)
     guids.target = guids[two]
     command("debug")
     assert(messages[#messages]:find("airship-zephras-mulgore · side b", 1, true))
@@ -2139,4 +2144,277 @@ do
     guids[two] = guids[one] .. "3"
     fire("NAME_PLATE_UNIT_ADDED", two)
     assert(winner(southPier) == two)
+end
+
+-- Both city entrances have screen boards independent of nameplates.
+-- Ironforge and both platforms also have NPC boards.
+do
+    local faction = "Alliance"
+    function UnitFactionGroup() return faction end
+    function UnitPosition(unit)
+        if unit == "player" and x then return x, y, 0, map end
+    end
+    function C_Map.GetBestMapForUnit() if map == 0 then return 1455 end end
+    -- The wrapped server clock starts at 58,049 ms of the 143,333 ms loop.
+    function GetServerTime() return 1797350493 + math.floor(clock) end
+    DockOClockSightings, DockOClockNauticus = {}, {}
+    DockOClockDB = {sync = false, sound = "board", showDockBoard = true, showAllFactions = false}
+
+    local function ironforge(onScreen, onPlate, track, digits)
+        local screen, overhead
+        for _, frame in ipairs(frames) do
+            if frame ~= driver and frame.shown then
+                assert(track and frame.displayTitle:match("^TRAM " .. track .. "%s*$"), frame.displayTitle)
+                assert(not frame.tramInside and frame.displayClock == "~" .. digits, frame.displayClock)
+                if frame.screen then
+                    assert(not screen and frame.parent == UIParent and not frame.silent)
+                    screen = frame
+                else
+                    assert(not overhead and frame.parent == plates[one] and frame.anchor == plates[one])
+                    assert((frame.silent == true) == onScreen, "the screen copy should own the sound")
+                    overhead = frame
+                end
+            end
+        end
+        assert((screen ~= nil) == onScreen and (overhead ~= nil) == onPlate)
+        if screen and overhead then assert(screen.state == overhead.state) end
+        return screen or overhead
+    end
+
+    -- With no map projection the city-bounds fallback includes Lomac.
+    -- Looking down the tunnel from Ironforge, left is the far rail.
+    plates, guids, played, stopped = {}, {}, {}, {}
+    x, y, map = -4843, -1283, 0
+    attach(one, 4081)
+    command = login(nil)
+    assert(ironforge(true, true, "FAR", "00:02").countdown == "Arrives in ~0:02")
+    assert(#played == 1)
+    command("screen off")
+    ironforge(false, true, "FAR", "00:02")
+    command("screen on")
+    command("dockmasters off")
+    ironforge(true, false, "FAR", "00:02")
+    command("dockmasters on")
+    ironforge(true, true, "FAR", "00:02")
+    tick(1)
+    tick(1)
+    assert(ironforge(true, true, "FAR", "00:12").countdown == "Leaves in ~0:12")
+    clock = 12
+    tick(1)
+    ironforge(true, true, "FAR", "00:01")
+    tick(1)
+    assert(ironforge(true, true, "NEAR", "00:58").countdown == "Arrives in ~0:58")
+    x, y, map = nil, nil, nil
+    tick(1)
+    ironforge(false, true, "NEAR", "00:57")
+
+    -- Shift the projection away from both the fallback and the NPC. No
+    -- nameplate is needed at the inclusive 30-yard entrance boundary.
+    local ifNorth, ifWest, ifProjections = -4800, -1260, 0
+    function CreateVector2D(u, v) return {x=u, y=v} end
+    function C_Map.GetWorldPosFromMapPos(ui, pos)
+        if ui ~= 1455 then return end
+        assert(pos.x == 0.7345 and pos.y == 0.5045)
+        ifProjections = ifProjections + 1
+        return 0, {GetXY = function() return ifNorth, ifWest end}
+    end
+    plates, guids = {}, {}
+    DockOClockDB.sound = "off"
+    x, y, map = ifNorth + 18, ifWest + 24.1, 0
+    command = login(nil)
+    assert(ifProjections == 1)
+    ironforge(false, false)
+    y = ifWest + 24
+    tick(1)
+    ironforge(true, false, "FAR", "00:01")
+    y = ifWest + 24.1
+    tick(1)
+    ironforge(false, false)
+    x, y = ifNorth, ifWest
+    tick(1)
+    ironforge(true, false, "FAR", "00:11")
+    map = 369
+    tick(1)
+    ironforge(false, false)
+    C_Map.GetWorldPosFromMapPos = nil
+
+    local function station(npc, destination, provider)
+        plates, guids = {}, {}
+        local plate = attach(one, npc)
+        command = login(provider)
+        checkBillboards(1)
+        local row = assert(label(destination), "missing tram board on " .. npc)
+        assert(row.parent == plate and row.anchor == plate)
+        return row
+    end
+    x, y, map = -20, 9, 369
+    local monty = station(12997, "Stormwind")
+    local function at(second, side, phase, digits)
+        -- Skip the middle of long runs, then let the regular poll update
+        -- the same plate without a new nameplate or zone event.
+        if second > 0 then
+            clock = second - 1
+            tick(1)
+        end
+        checkBillboards(1)
+        assert(label("Stormwind") == monty and monty.tramInside and monty.displayTitle == "")
+        assert(monty.tramSide == side and monty.phase == phase, "wrong tram signal at " .. second)
+        assert(monty.displayClock:sub(-5) == digits, monty.displayClock)
+    end
+    at(0,  "left",  "waiting",  "00:02")
+    at(1,  "left",  "waiting",  "00:01")
+    at(2,  "left",  "boarding", "00:12")
+    at(13, "left",  "boarding", "00:01")
+    at(14, "right", "waiting",  "00:58")
+    at(71, "right", "waiting",  "00:01")
+    at(72, "right", "boarding", "00:14")
+    guids.target = guids[one]
+    command("debug")
+    assert(messages[#messages]:find("right track · Leaves in ~0:14", 1, true))
+    at(85, "right", "boarding", "00:01")
+    at(86, "left",  "waiting",  "00:59")
+
+    y = 2492
+    local nipsy = station(13018, "Ironforge")
+    assert(nipsy.tramInside and nipsy.tramSide == "left" and nipsy.displayTitle == "")
+    -- The client can withhold all coordinates inside the instance. A
+    -- visible plate with a unique NPC ID still identifies the platform.
+    x, y, map = nil, nil, nil
+    assert(station(12997, "Stormwind").tramInside)
+    assert(station(13018, "Ironforge").tramInside)
+    command("dockmasters off")
+    checkBillboards(0)
+    command("dockmasters on")
+    checkBillboards(1)
+    faction = "Horde"
+    tick(1)
+    checkBillboards(0)
+    command("factions on")
+    checkBillboards(1)
+    assert(label("Ironforge").tramInside)
+    command("factions off")
+    checkBillboards(0)
+
+    -- A connected Voyager with no local departures still allows the
+    -- tram clock. Instance ID is the eighth GetInstanceInfo return.
+    faction, rows = "Alliance", {}
+    function GetInstanceInfo() return nil,nil,nil,nil,nil,nil,nil,369 end
+    local before = calls
+    assert(station(13018, "Ironforge", api).tramSide == "left")
+    assert(calls == before and callbacks.FT_CALIBRATED)
+    fire("PLAYER_LEAVING_WORLD")
+    checkBillboards(0)
+    function GetInstanceInfo() return nil,nil,nil,nil,nil,nil,nil,33 end
+    fire("PLAYER_ENTERING_WORLD")
+    checkBillboards(0)
+
+    plates, guids = {}, {}
+    -- Use a shifted projection so an accidental hard-coded trigger or a
+    -- reversed coordinate pair cannot pass the 50-yard boundary check.
+    local north, west, projections = -8370, 560, 0
+    function C_Map.GetWorldPosFromMapPos(ui, pos)
+        if ui == 1455 then return end
+        assert(ui == 1453 and pos.x == 0.6625 and pos.y == 0.3428)
+        projections = projections + 1
+        return 0, {GetXY = function() return north, west end}
+    end
+    x, y, map = north + 30, west + 40.1, 0
+    command = login(api)
+    assert(projections == 1 and not label("Ironforge"))
+    y = west + 40
+    tick(1)
+    local screen = assert(label("Ironforge"))
+    assert(screen.screen and screen.parent == UIParent and not screen.tramInside)
+    local function stormwind(second, track, status, digits)
+        if second > 1 then
+            clock = second - 1
+            tick(1)
+        end
+        assert(label("Ironforge") == screen and screen.displayTitle == "TRAM " .. track)
+        assert(screen.displayStatus == status and screen.displayClock == "~" .. digits, screen.countdown)
+    end
+    -- Follow each train through its arrival and boarding window, then
+    -- switch to the next track's arrival on the same screen board.
+    stormwind(1,  "NEAR", "ARRIVES IN", "00:01")
+    command("dockmasters off")
+    stormwind(2,  "NEAR", "LEAVES IN ", "00:12")
+    stormwind(13, "NEAR", "LEAVES IN ", "00:01")
+    stormwind(14, "FAR ", "ARRIVES IN", "00:58")
+    stormwind(71, "FAR ", "ARRIVES IN", "00:01")
+    stormwind(72, "FAR ", "LEAVES IN ", "00:14")
+    stormwind(85, "FAR ", "LEAVES IN ", "00:01")
+    stormwind(86, "NEAR", "ARRIVES IN", "00:59")
+    command("screen off")
+    assert(not label("Ironforge"))
+    command("screen on")
+    assert(label("Ironforge"))
+    y = west + 40.1
+    tick(1)
+    assert(not label("Ironforge") and projections == 1)
+    x, y, map = north, west, 369
+    tick(1)
+    assert(not label("Ironforge"))
+    -- Standalone works with the city bounds when projection is unavailable.
+    C_Map.GetWorldPosFromMapPos = nil
+    x, y, map = -8390.83, 571.82, 0
+    command = login(nil)
+    local fallback = assert(label("Ironforge"))
+    assert(fallback.screen and fallback.displayTitle == "TRAM NEAR")
+    assert(fallback.displayStatus == "ARRIVES IN" and fallback.displayClock == "~00:02")
+    x, y, map = nil, nil, nil
+    tick(1)
+    assert(not label("Ironforge"))
+end
+
+-- A passenger can calibrate a rail without a nameplate, even when Voyager
+-- supplies the other routes. Use the ordinary poll with no fast ticker.
+do
+    DockOClockDB, DockOClockSightings, DockOClockNauticus = {sync = false, sound = "off"}, {}, {}
+    plates, guids, rows = {}, {}, {}
+    local start = 1797401244
+    map = 369
+    function GetServerTime() return start + math.floor(clock) end
+    function GetInstanceInfo() return nil,nil,nil,nil,nil,nil,nil,map end
+    function UnitFactionGroup() return "Alliance" end
+    function GetUnitSpeed() return 0 end
+    function UnitPosition(unit)
+        if unit ~= "player" then return end
+        if map == 369 then
+            local fraction = math.max(0, math.min(1, (clock - 4) / 58.633))
+            return 4.5, 2491 - 2483 * fraction, 0, map
+        end
+        return -8390.83, 571.82, 0, map
+    end
+    function C_Map.GetBestMapForUnit() if map == 0 then return 1453 end end
+    C_Map.GetWorldPosFromMapPos = nil
+    command = login(api)
+    assert(callbacks.FT_CALIBRATED)
+    for _ = 1, 66 do tick(1) end
+    checkBillboards(0)
+    local first = #messages + 1
+    command("tram")
+    local report = table.concat(messages, " ", first):lower()
+    assert(report:find("north ride") and report:find("south estimated"), report)
+    fire("PLAYER_LEAVING_WORLD")
+
+    -- Log back in at the Stormwind entrance one cycle later. The north
+    -- car actually left two seconds later than the default timetable.
+    start, map = start + 143, 0
+    command = login(nil)
+    local screen = assert(label("Ironforge"))
+    local function rail(track, status, digits)
+        assert(screen == label("Ironforge") and screen.screen and screen.displayTitle == "TRAM " .. track)
+        assert(screen.displayStatus == status and screen.displayClock == digits, screen.countdown)
+    end
+    rail("NEAR", "BOARD NOW ", "00:05")
+    for _ = 1, 3 do tick(1) end
+    rail("NEAR", "BOARD NOW ", "00:02")
+    for _ = 1, 5 do tick(1) end
+    rail("FAR ", "ARRIVES IN", "~00:53")
+    clock = 79
+    tick(1)
+    rail("NEAR", "ARRIVES IN", "00:56")
+    command("tram reset")
+    tick(0)
+    rail("NEAR", "ARRIVES IN", "~00:54")
 end

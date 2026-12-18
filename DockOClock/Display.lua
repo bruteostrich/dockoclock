@@ -247,6 +247,78 @@ local function destinationText(name)
     return string.rep(" ",left) .. text .. string.rep(" ",padding-left)
 end
 
+-- Only the boards inside the stations use lamps flanking a clock.
+local platform = {
+    status = { x = 56, y = 9, w = 132, h = 21, gap = 1 },
+    clock = { x = 61, y = 33, w = 122, h = 34, gap = 1.5 },
+}
+local unlit = { 0.19, 0.21, 0.22 }
+local amber, go = { 1, 0.76, 0.21 }, { 0.41, 1, 0.55 }
+
+local function newArrow(frame, tip, direction)
+    local arrow = {}
+    local function pixel(x, y, layer, size)
+        local part = frame:CreateTexture(nil, layer)
+        part:SetPoint("CENTER", frame, "TOPLEFT", x, -y)
+        part:SetSize(size, size)
+        if part.SetSnapToPixelGrid then part:SetSnapToPixelGrid(false) end
+        return part
+    end
+    -- Mirror the same matrix around the clock. The center row extends
+    -- inward to form the shaft, with a pair of bulbs on each diagonal.
+    for row = -4, 4 do
+        for col = math.abs(row), row == 0 and 6 or math.min(4, math.abs(row)+1) do
+            local x, y = tip + direction*col*5.5, 38 + row*5.5
+            arrow[#arrow+1] = { halo = pixel(x, y, "ARTWORK", 9), bulb = pixel(x, y, "OVERLAY", 4.5) }
+        end
+    end
+    return arrow
+end
+
+local function light(arrow, color)
+    if arrow.color == color then return end
+    arrow.color = color
+    for _, lamp in ipairs(arrow) do
+        if color then
+            lamp.bulb:SetColorTexture(color[1], color[2], color[3], 1)
+            lamp.bulb:Show()
+            if color ~= unlit then
+                lamp.halo:SetColorTexture(color[1], color[2], color[3], 0.20)
+                lamp.halo:Show()
+            else
+                lamp.halo:Hide()
+            end
+        else
+            lamp.bulb:Hide()
+            lamp.halo:Hide()
+        end
+    end
+end
+
+-- Retain the brass rim, covering the ordinary destination and split slots.
+local function tramPanel(label, layout)
+    if not label.tramBack then
+        local back = label.frame:CreateTexture(nil, "BORDER")
+        back:SetPoint("TOPLEFT", label.frame, "TOPLEFT", 7, -6)
+        back:SetSize(230, 64)
+        back:SetColorTexture(0.035, 0.048, 0.055, 1)
+        label.tramBack = back
+    end
+    label.tramLayout = layout
+    label.tramBack:Show()
+end
+
+local function tramSignals(label, side, state)
+    local signals = label.signals
+    if not signals then
+        signals = { left = newArrow(label.frame, 13, 1), right = newArrow(label.frame, 231, -1) }
+        label.signals = signals
+    end
+    local color = state.seconds and (state.phase == "boarding" and go or state.phase == "waiting" and amber)
+    light(signals.left, side == "left" and color or unlit)
+    light(signals.right, side == "right" and color or unlit)
+end
+
 function Display.CreateBillboard(plate, projected)
     local frame = CreateFrame("Frame", nil, plate)
     frame:Hide()
@@ -266,6 +338,12 @@ function Display.Clear(label)
     label.frame:SetScript("OnUpdate", nil)
     ns.Audio.Stop(label)
     label.demoAt = nil
+    if label.tramLayout then
+        light(label.signals.left, nil)
+        light(label.signals.right, nil)
+        label.tramBack:Hide()
+        label.tramLayout = nil
+    end
     label.running, label.tickAt, label.tickSeconds, label.rollUntil = nil, nil, nil, nil
     for _, row in ipairs({ label.destination, label.status, label.clock }) do
         row.text, row.color = nil, nil
@@ -276,7 +354,7 @@ function Display.Clear(label)
     end
 end
 
-function Display.Update(label, destination, state, returning)
+function Display.Update(label, destination, state, returning, stop)
     local now = GetTime()
     -- Substitute the sample only at paint time. Live polling and sharing
     -- continue normally, and the demo marker is visible from the first frame.
@@ -290,23 +368,33 @@ function Display.Update(label, destination, state, returning)
             returning = true
         end
     end
-    local title = destinationText(destination)
+    local layout = stop and stop.tramInside and not label.demoAt and platform or nil
+    if label.tramLayout ~= layout then
+        if label.destination.text then Display.Clear(label) end
+        if layout then tramPanel(label, layout) end
+    end
+    -- Track changes can precede the next digit change. Update lamps first
+    -- without restarting the opening roll when another train takes over.
+    if layout then tramSignals(label, stop.tramSide, state) end
+    local title = layout and "" or destinationText(state.tramTitle or destination)
     local status, clock, color = words(state)
-    local opening = title ~= label.destination.text
-    local changed = status ~= label.status.text or color ~= label.status.color
-    if not opening and not changed and label.clock.text == clock then return end
+    -- A track change is a regular roll on the existing city board.
+    local retitle = title ~= label.destination.text
+    local opening = retitle and (not state.tramTitle or not label.destination.text)
+    local changed = retitle or status ~= label.status.text or color ~= label.status.color
+    if not changed and label.clock.text == clock then return end
     -- A zero-duration restore paints the current time in one frame. The
     -- next real digit or status change uses the normal animation and sound.
     local duration = opening and (returning and 0 or OPEN) or changed and CHANGE or nil
-    if opening then updateRow(label, "destination", title, ivory, now, duration) end
+    if retitle then updateRow(label, "destination", title, ivory, now, duration) end
     if duration then
-        updateRow(label, "status", status, color, now, duration)
+        updateRow(label, "status", status, color, now, duration, layout and layout.status)
         label.tickAt, label.tickSeconds, label.rollUntil = nil, nil, now+duration
         if duration > 0 then ns.Audio.Play(label, opening and "opening" or "change") end
     elseif now >= label.rollUntil then
         label.tickAt, label.tickSeconds = now + TICK - 0.022, state.seconds
     end
-    updateRow(label, "clock", clock, color, now, duration)
+    updateRow(label, "clock", clock, color, now, duration, layout and layout.clock)
     if duration ~= 0 and not label.running then
         -- Plane.Draw advances the flaps immediately before mapping their corners.
         if not label.projected then label.frame:SetScript("OnUpdate", label.advance) end

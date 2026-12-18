@@ -68,7 +68,7 @@ assert(ns.OneForAll.Status() == "OneForAll 0 estimates")
 assert(ns.Ledger.Receive(path, 3000, now, "Mate", "GUILD", "1234"))
 assert(ns.Standalone.Record(path).source == "peer")
 assert(not ns.Departures.List(now)[1].unconfirmed)
-assert(ns.Ledger.Observe(path, now * 1000.0 - 222196))
+assert(ns.Ledger.Observe(path, now * 1000.0 - ns.Paths[path].stops[2].arrival))
 now = now + 7 * 86400
 assert(ns.Standalone.Record(path).source == "local")
 ns.Ledger.Open({}, "Elsewhere")

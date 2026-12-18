@@ -84,6 +84,8 @@ To teach it the route yourself, **stand still on deck for at least three seconds
 
 **Mulgore ↔ Zephras Isle** uses the separate Horde Skycutter. Brix Xizzix on Skywatcher Plateau shows **Zephras Isle**. The Windshapers Dockmaster on the island shows **Mulgore**. Alliance players can use **All factions** for the nearby boards and **Hostile** to include the route on the station board.
 
+Dock O’Clock uses a measured 6:18.5 circuit for this Skycutter. The flight takes about 1:43 from Mulgore and 2:35 from Zephras Isle, with about a minute for boarding at each end. The addon converts older saved and shared timings when it can identify the original arrival or departure. A fresh ride updates both directions.
+
 Ride either way to learn the timing. In standalone mode, the addon also listens for the Windshapers Dockmaster’s English announcement that the Mulgore Skycutter has just arrived. For a custom sign, use `/doclock sign mulgore` or `/doclock sign mulgore to zephras`.
 
 **Confirmed countdowns keep running indefinitely.** Dock O’Clock saves the last known timing for each boat or zeppelin route on your realm. It recalculates the countdown from server time, even after a reload or days offline. A new ride corrects the clock immediately. If a server restart changes a schedule, the old prediction can be wrong until a correction arrives.
@@ -124,7 +126,7 @@ Dock O’Clock can pick up [Nauticus Classic Resurrected](https://www.curseforge
 
 If you run Nauticus, Dock O’Clock can also read new updates from that addon. It skips the account-wide snapshot at login because it lacks a realm identifier. Use `/doclock sync` to check the listener and count the routes using Nauticus estimates. `/doclock sync off` stops new imports and keeps saved countdowns. With Voyager installed, Voyager still manages its own sharing.
 
-**Nauticus estimates show a `~`.** They fill empty routes only, stay separate by realm and never enter outgoing messages. The normal Dock O’Clock and Voyager clocks take priority, including older saved observations. The two sources use different schedules. For example, the Horde Skycutter cycle is 347 seconds in Nauticus 1.5.5 and 320.417 seconds in Voyager 1.0.3. Each estimate uses its source’s own cycle and stops. Actual departures may differ.
+**Nauticus estimates show a `~`.** They fill empty routes only, stay separate by realm and never enter outgoing messages. Dock O’Clock and Voyager observations take priority, including older saved observations. Nauticus and OneForAll estimates follow their own timetables. On the Horde Skycutter, a ride replaces the estimate with Dock O’Clock’s measured circuit.
 
 ### OneForAll Forever
 
@@ -142,7 +144,21 @@ OneForAll 6.17.0 lists a possible error of 4 to 25 seconds depending on the rout
 | **NO TIMING --:--** | Gray. No usable time is available. |
 | **LEAVES IN ~00:38** | Gray. The departure is an estimate. A tilde also marks estimated arrivals. |
 
-Dock O’Clock checks all boats, zeppelins and Skycutters within 100 yards. A stop stays active through 115 yards to prevent flicker. At stops such as Stormwind Harbor, Auberdine and Rut’theran Village, the range check includes both the attendant and the ship’s boarding point. The nameplate can have a shorter range. Trams and flights are outside this addon.
+Dock O’Clock checks all boats, zeppelins and Skycutters within 100 yards. A stop stays active through 115 yards to prevent flicker. At stops such as Stormwind Harbor, Auberdine and Rut’theran Village, the range check includes both the attendant and the ship’s boarding point. The nameplate can have a shorter range.
+
+## Deeprun Tram
+
+The screen boards in Stormwind and Ironforge show **TRAM NEAR** or **TRAM FAR** above the countdown. **NEAR** is the first track you reach from the city entrance. The clock counts down to arrival, then shows the time left to board. At departure the heading flips to the next track.
+
+Both screen boards use the regular screen settings and work without a visible nameplate. In **Stormwind**, the board appears within 50 yards of **66.25, 34.28**. In **Ironforge**, it appears within 30 yards of **73.45, 50.45** and shares its countdown and sounds with Lomac Gearstrip’s overhead board.
+
+Inside either station, **face down the tunnel from the city entrance**. The amber arrow points to the track where the next tram is due. At the scheduled arrival it turns green and the clock counts down to departure. When that tram leaves, the other arrow lights up. The arrows stay relative to the station as you turn the camera.
+
+The overhead boards use the **Dockmasters** setting and appear only over visible NPC nameplates. The built-in timetable works without another addon or a previous ride. Allow about two seconds of uncertainty on the `~` estimates. Target Monty or Nipsy and run `/doclock debug` to check the predicted track and time.
+
+**To teach the tram clock**, board a few seconds early and stand still on the car until a second or two after it stops at the other station. Dock O’Clock recognizes the departure after about 100 yards of travel. A complete ride also measures arrival. The clock keeps the 143.333-second loop and adjusts the times for that car at both stations. For the other car, ride the other track. Staying aboard for the return trip refines the same car.
+
+Use `/doclock tram` to check each track. North is **NEAR** and south is **FAR** at both entrances. A ride removes the `~` for that track. If WoW hides your position or you move during the measurement, the addon keeps the last usable timing or the built-in estimate. Ride timings stay local, work with Voyager enabled and persist across reloads. They are saved by realm or by character if the realm name is unavailable.
 
 ## Auberdine piers
 
@@ -214,6 +230,8 @@ Use `/doclock unbind west` to clear the west binding and leave separately placed
 | `/doclock sound all` | Play the opening, status changes and quiet countdown clicks. This is the default. |
 | `/doclock sound board` | Play just the opening and status changes. |
 | `/doclock test` | Print a sample countdown in chat. Repeat to cycle through five previews. The sixth call resets the sequence. |
+| `/doclock tram` | Check ride corrections, their age and whether the addon can see your position. |
+| `/doclock tram reset` | Clear both local tram corrections and return to the timetable. Other routes stay unchanged. |
 | `/doclock debug` | Show the targeted creature’s ID, map, route, side, timing source and age, plate status and settings. Shows the board sizing mode and estimated camera depth when available, plus the sound level and distance from your character. |
 | `/doclock sync` | Show who manages sharing and how many routes use Nauticus or OneForAll estimates. In standalone mode, show local and shared route counts plus messages sent and received this session, including requests. |
 | `/doclock sync stats` | Show saved sharing activity by channel, accepted player timings and reasons for skipped data or failed sends. |
@@ -227,6 +245,9 @@ Offset, minimap position, signs, sound and standalone sharing preferences are sa
 
 | Boarding location | Attendant and creature ID | Destination |
 | --- | --- | --- |
+| Ironforge tram entrance | Lomac Gearstrip 4081 | Tram Near or Tram Far |
+| Deeprun Tram, Ironforge platform | Monty 12997 | Track arrow and countdown |
+| Deeprun Tram, Stormwind platform | Nipsy 13018 | Track arrow and countdown |
 | Booty Bay | [Grizzlowe 9559](https://zephras.com/forever/enUS/npc/9559/) | Ratchet |
 | Ratchet | [Grimble 9558](https://zephras.com/forever/enUS/npc/9558/) | Booty Bay |
 | Steamwheedle Port | [Wharfmaster Steamfizzle 260405](https://www.foreverwiki.net/w/Wharfmaster_Steamfizzle/) | Powderfuse Port |
@@ -286,6 +307,8 @@ The opening animation and sound levels use the pier points from `Paths.lua` with
 ## Route data credits
 
 `OneForAll.lua` reads the timetable from Smoergi’s OneForAll Forever at runtime and follows its server clock rollover. OneForAll 6.17.0 credits Cloverdev’s Azeroth Tripview 1.16.3 for that timetable. Neither addon is bundled.
+
+The Deeprun Tram board in `Standalone.lua` uses track positions and stop times from Cloverdev’s [Azeroth Tripview 1.16.3](https://www.curseforge.com/wow/addons/tripview/files/10051558) under GPLv3. See `COPYING.txt` for the license. Both cities’ track labels use the [MaNGOS Zero entrance coordinates](https://github.com/mangoszero/database/blob/master/World/Setup/FullDB/areatrigger_teleport.sql) for triggers 2173 and 2175 to distinguish the near and far tracks.
 
 `NauticRoutes.lua` uses platform offsets and cycle lengths derived from [Nauticus Classic Resurrected 1.5.5](https://github.com/sam-k-taylor/NauticusClassicResurrected/blob/ddef085262519647e8a407fc217c9258c743dcc1/data.lua). `NauticWire.lua` reads its KWN4 messages using the protocol in [NautComms.lua](https://github.com/sam-k-taylor/NauticusClassicResurrected/blob/ddef085262519647e8a407fc217c9258c743dcc1/NautComms.lua), including Mikk’s StringHash. Copyright © 2020 psynct. The MIT license is in `NauticusLicense.txt`.
 

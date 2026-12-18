@@ -32,6 +32,9 @@ local attendants = {
     [3149]  = { "zeppelin-orgrimmar-gromgol", "b" },   -- Nez'raz, Grom'gol
     [3150]  = { "zeppelin-undercity-gromgol", "a" },   -- Hin Denburg, Undercity
     [12137] = { "zeppelin-undercity-gromgol", "b" },   -- Squibby Overspeck, Grom'gol
+    [4081]  = { "tram-entrance", "b" },              -- Lomac Gearstrip, Ironforge
+    [12997] = { "tram-platform", "b" },              -- Monty, Ironforge end
+    [13018] = { "tram-platform", "a" },              -- Nipsy, Stormwind end
 }
 
 local boards = {}
@@ -71,6 +74,7 @@ end
 -- The camera needs the actual attendant, even where a pier position is
 -- good enough for volume and approach detection.
 local spawns = {
+    [4081]   = { map = 0, x = -4842.96, y = -1283.47 },
     [9559]   = { map = 0, x = -14289.18, y = 556.60 },
     [9558]   = { map = 1, x = -996.09,   y = -3815.80 },
     [260359] = { map = 0, x = -8213.64,  y = -5759.06 },
@@ -206,6 +210,53 @@ function Routes.AttendantDistance(k, x, y, map)
         local yards = math.sqrt((x - point.x)^2 + (y - point.y)^2)
         if yards < math.huge then return yards end
     end
+end
+
+-- The city pins control the screen boards. Keep Lomac's own position
+-- for his plate and audio, even when both copies are showing.
+Routes.StormwindTram = key("tram-entrance", "a")
+Routes.IronforgeTram = Routes.ByCreature[4081]
+local stormwind = { ui = 1453, u = 0.6625, v = 0.3428, radius = 50,
+    fallback = { map = 0, x = -8390.83, y = 571.82 } }
+local ironforge = { ui = 1455, u = 0.7345, v = 0.5045, radius = 30,
+    fallback = { map = 0, x = -4835.417677246094, y = -1294.305521789551 } }
+
+local function tramEntrance(pin)
+    if not C_Map.GetWorldPosFromMapPos then return end
+    local map, point = C_Map.GetWorldPosFromMapPos(pin.ui, CreateVector2D(pin.u, pin.v))
+    if not coordinate(map) or map ~= 0 or not point then return end
+    local x, y = point:GetXY()
+    if coordinate(x) and coordinate(y) then return { map = map, x = x, y = y } end
+end
+
+local function nearEntrance(pin, x, y)
+    if not pin.point and CreateVector2D and C_Map then
+        local ok, point = pcall(tramEntrance, pin)
+        if ok then pin.point = point end
+    end
+    local point = pin.point or pin.fallback
+    if pin == stormwind then positions[Routes.StormwindTram] = point end
+    return (x - point.x)^2 + (y - point.y)^2 <= pin.radius^2
+end
+
+-- Both platforms share an instance. Match their unique nameplates rather
+-- than assuming the client can provide a position inside the tram.
+function Routes.TramArea(x, y, map)
+    if not map and GetInstanceInfo then
+        local ok, _, _, _, _, _, _, _, instance = pcall(GetInstanceInfo)
+        if ok and coordinate(instance) then map = instance end
+    end
+    if not map then return true, true end -- Only the NPC ID is available.
+    if map == 369 then return false, true end
+    if map == 0 then
+        if not x then return true, false end
+        local lomac = Routes.AttendantDistance(Routes.IronforgeTram, x, y, map) <= Routes.EXIT
+        local screen
+        if nearEntrance(ironforge, x, y) then screen = Routes.IronforgeTram
+        elseif nearEntrance(stormwind, x, y) then screen = Routes.StormwindTram end
+        return lomac, false, screen
+    end
+    return false, false
 end
 
 local function populated(value)
