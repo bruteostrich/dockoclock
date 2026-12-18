@@ -340,6 +340,15 @@ assert(northBoat.screenOnly and northBoat.destination == "Southshore" and northB
 assert(northBoat.distanceYards == 196)
 assert(not opposite[ns.Routes.ByCreature[12658]].screenOnly)
 
+-- Inland at Theramore, Decedra is within 200 yards while the ship is farther away.
+for _, yards in ipairs({195, 200}) do
+    function UnitPosition() return -4003.48, -4717.20 + yards, 0, 1 end
+    env.UnitPosition = UnitPosition
+    local row = assert(ns.Voyager.Read({}, GetTime())[ns.Routes.ByCreature[12716]])
+    assert(row.screenOnly and row.destination == "Menethil Harbor" and row.distanceYards > 200)
+    assert(row.side == "b" and row.state.routeId == "path-292" and row.state.seconds)
+end
+
 -- The next leg leaves Southshore. Voyager measures from the vessel,
 -- about 40 yards beyond Raul on the approach from town.
 local townDistance = 116

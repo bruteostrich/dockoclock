@@ -105,6 +105,7 @@ local screenRanges = {
     [Routes.ByCreature[276316]] = { enter = 115, attendant = true }, -- Southshore to Auberdine
     [Routes.ByCreature[12657]] = { enter = Routes.ENTER * 1.85, attendant = true }, -- Menethil to Southshore
     [Routes.ByCreature[12658]] = { enter = 220 }, -- Menethil to Theramore
+    [Routes.ByCreature[12716]] = { enter = Routes.ENTER * 2, attendant = true }, -- Theramore to Menethil
     [Routes.ByCreature[9566]] = { enter = 160 }, -- Undercity to Orgrimmar
     [Routes.ByCreature[3150]] = { enter = 160 }, -- Undercity to Grom'gol
     [Routes.ByCreature[9564]] = { enter = 280 }, -- Orgrimmar to Undercity

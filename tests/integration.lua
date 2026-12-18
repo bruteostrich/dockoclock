@@ -1570,8 +1570,24 @@ do
     assert(copies("Southshore") == otherPier and select(2, copies("Southshore")).parent == don)
     assert(copies("Theramore") and not select(2, copies("Theramore")))
 
-    -- The return trip still has the regular 100-yard screen range.
-    x, y, map = -4016.4, -4740.6 - 200, 1
+    -- Enter Theramore from town, then leave past the ship. Only the
+    -- screen countdown gets the extra range at both ends of the pier.
+    plates, guids = {}, {}
+    local decedra = attach(one, 12716)
+    x, y, map = -4003.48, -4717.20 + 201, 1
+    tick(1)
+    none()
+    y = -4717.20 + 200
+    tick(1)
+    local harbor, onDecedra = copies("Menethil Harbor")
+    assert(harbor and not onDecedra)
+    y = -4717.20 + 100
+    tick(1)
+    assert(copies("Menethil Harbor") == harbor and select(2, copies("Menethil Harbor")).parent == decedra)
+    x, y = -4016.4, -4740.6 - 215
+    tick(1)
+    assert(copies("Menethil Harbor") == harbor and not select(2, copies("Menethil Harbor")))
+    y = -4740.6 - 216
     tick(1)
     none()
 

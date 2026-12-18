@@ -22,11 +22,12 @@ Drag the watch around the minimap or drag the board to move it. Press Escape to 
 
 ## Boards near a transport
 
-The screen board normally opens within 100 yards of a stop and stays through 115 yards. Seven departures open earlier.
+The screen board normally opens within 100 yards of a stop and stays through 115 yards. Eight departures open earlier.
 
 - **Southshore to Auberdine** appears within 115 yards of the pier or Raul Sweete and stays visible until you’re more than 130 yards from both.
 - **Menethil Harbor to Southshore** appears within 185 yards of the pier or Don Pompa and stays visible until you’re more than 200 yards from both.
 - **Menethil Harbor to Theramore** appears within 220 yards of its pier and stays visible through 235 yards.
+- **Theramore to Menethil Harbor** appears within 200 yards of Decedra Willham or the pier and stays visible until you’re more than 215 yards from both.
 - **Undercity to Orgrimmar** and **Undercity to Grom’gol** each appear within 160 yards of their platform and stay visible through 175 yards.
 - **Orgrimmar to Undercity** and **Orgrimmar to Grom’gol** each appear within 280 yards of their platform and stay visible through 295 yards.
 

@@ -8,7 +8,8 @@
 - Both Undercity zeppelin countdowns now appear on screen within 160 yards of their respective platforms and stay visible through 175 yards.
 - In Southshore the Auberdine screen countdown opens within 115 yards of Raul Sweete or the pier and stays visible through 130 yards.
 - At Menethil Harbor the Southshore screen countdown now opens within 185 yards of Don Pompa or the boarding point and stays visible through 200 yards.
-- At Menethil Harbor the Theramore countdown now appears on screen within 220 yards of its pier. It stays visible through 235 yards. Overhead boards and the return trip keep their usual range.
+- At Menethil Harbor the Theramore countdown now appears on screen within 220 yards of its pier. It stays visible through 235 yards.
+- At Theramore the Menethil Harbor countdown now appears on screen within 200 yards of Decedra Willham or the pier and stays visible through 215 yards. Overhead boards keep their usual range.
 - Nessa Shadowsong (10118) now shows the boat to Auberdine in Rut’theran Village. The countdown activates near both Nessa and the ship.
 - `/doclock bind` and individual `/doclock sign` placements now save the nearest matching QuestieDB spawn within 10 yards of you, falling back to your position. Repeat the command to refresh the location used for board sizing.
 - Fixed reversed scaling at Auberdine’s west pier. Existing west Sentinel bindings without coordinates use the guard by the ship. A saved placement at the junction still works there.
