@@ -4,7 +4,7 @@
 
 ## Checks run
 
-- All 34 suites passed after splitting the overhead and screen size controls. Simulated an upgrade from 90%, changes to all three sliders, a narrow window and reload.
+- All 34 suites passed after splitting the overhead and screen size controls and adding a shared screen position. Simulated an upgrade from 90%, changes to all three sliders, typed coordinates, invalid entries, reset and reload. Checked that the three Auberdine countdowns stay on screen in a narrow window, return to the saved position when space permits and move without restarting the opening.
 - All 34 suites passed with the two Undercity screen countdowns. Checked entry at 160 yards and exit beyond 175 yards for Orgrimmar and Grom’gol. Simulated independent platform distances, normal overhead ranges, the faction toggle, unchanged return trips and Voyager 1.0.3 with both Horde and Alliance characters.
 - All 34 suites passed with the Southshore-to-Auberdine screen countdown at 115 yards on approach and 130 yards on departure. Simulated approaching from town beside Raul Sweete and from the ship side, including Voyager 1.0.3 measuring the pier about 40 yards beyond Raul. Checked his normal overhead range and both existing Menethil screen ranges.
 - All 34 suites passed with the Southshore screen range at Menethil Harbor. Checked entry at 185 yards, exit beyond 200 yards, suppression during a ride, overhead boards and automatic sign selection. At the Theramore boarding point, Don Pompa is 184.87 yards away while Voyager reports 196 yards to his ship. Both standalone and Voyager simulations showed both countdowns on screen and kept the normal overhead range.
@@ -83,6 +83,8 @@
 | Timing, plates, Voyager adapter and integration | Login with and without Voyager, no duplicate local messaging, age and transition rules, one billboard per visible stop, no detached panels, chat previews, world changes and reloads |
 
 ## Remaining in-game checks
+
+At a shared dock, open `/doclock settings` and adjust the screen and overhead sliders separately. Set X to -120 and Y to 85, then click **Apply**. Check that the whole row moves together, the overhead boards stay in place and the position survives a reload. Click **Reset** and check that the row returns to the top center while both sizes stay unchanged.
 
 With QuestieDB enabled, place a sign in an open area with three or more stationary NPC nameplates spread across the view. Use `/doclock world auto`, then `/doclock world debug` to check for **live QuestieDB trio**. Keep the character facing the same way while orbiting and tilting. Check the marked spot from 10–20 yards away. Turn until a plate drops out, then turn back to check recovery. Repeat with stacked plates and with QuestieDB disabled.
 

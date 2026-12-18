@@ -314,22 +314,22 @@ function Display.Update(label, destination, state, returning)
     end
 end
 
--- A compact row along the top edge. Key by boarding stop so another
+-- A compact row around one screen anchor. Key by boarding stop so another
 -- pier appearing or disappearing never restarts a neighboring countdown.
 local dock, pool = {}, {}
-local GAP, TOP = 6, 52
+local GAP, MARGIN = 6, 16
 
 local function releaseDock(key, label)
     label.frame:Hide()
     Display.Clear(label)
     label.frame:ClearAllPoints()
-    label.key, label.slot, label.scale = nil, nil, nil
+    label.key, label.x, label.y, label.scale = nil, nil, nil, nil
     dock[key], pool[#pool + 1] = nil, label
 end
 
 -- Only physical stops belong here. A saved sign on a distant NPC must
 -- never cause a trip to appear on the player's screen.
-function Display.RenderDock(nearby, percent, previousPlates)
+function Display.RenderDock(nearby, settings, previousPlates)
     for key, label in pairs(dock) do
         if not nearby[key] then releaseDock(key, label) end
     end
@@ -342,8 +342,15 @@ function Display.RenderDock(nearby, percent, previousPlates)
         return left < right
     end)
     local pitch = Display.WIDTH + GAP
-    local scale = math.min(percent / 100, (UIParent:GetWidth() - 32) / (#keys * pitch - GAP))
+    local width, height = UIParent:GetWidth() - 2 * MARGIN, UIParent:GetHeight()
+    local rowWidth = #keys * pitch - GAP
+    local scale = math.min(settings.screenScale / 100, width / rowWidth, height / Display.HEIGHT)
     if scale <= 0 then return end
+    -- Clamp the whole row, keeping the preferred anchor for when it fits again.
+    -- SetPoint uses scaled frame units, while the saved offsets use UIParent units.
+    local limit = math.max(0, (width - rowWidth * scale) / 2)
+    local center = math.max(-limit, math.min(limit, settings.screenX)) / scale
+    local y = -math.min(settings.screenY, height - Display.HEIGHT * scale) / scale
     for i, key in ipairs(keys) do
         local stop, label = nearby[key], dock[key]
         local entering = not label
@@ -351,12 +358,12 @@ function Display.RenderDock(nearby, percent, previousPlates)
             label = table.remove(pool) or Display.CreateBillboard(UIParent)
             label.key, dock[key] = key, label
         end
-        local slot = i - (#keys + 1) / 2
-        if label.slot ~= slot or label.scale ~= scale then
+        local x = center + (i - (#keys + 1) / 2) * pitch
+        if label.x ~= x or label.y ~= y or label.scale ~= scale then
             label.frame:ClearAllPoints()
             label.frame:SetScale(scale)
-            label.frame:SetPoint("TOP", UIParent, "TOP", slot * pitch, -TOP / scale)
-            label.slot, label.scale = slot, scale
+            label.frame:SetPoint("TOP", UIParent, "TOP", x, y)
+            label.x, label.y, label.scale = x, y, scale
         end
         -- Enabling the screen copy of a visible board needn't replay it.
         Display.Update(label, stop.destination, stop.state, entering and previousPlates[key])

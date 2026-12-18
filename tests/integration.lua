@@ -92,7 +92,7 @@ function CreateFrame(_, _, parent)
     function frame:ClearAllPoints() self.anchor = nil end
     function frame:SetPoint(point, anchor, relative, x, y)
         if anchor == UIParent then
-            assert(self.parent == UIParent and point == "TOP" and relative == "TOP" and y < 0)
+            assert(self.parent == UIParent and point == "TOP" and relative == "TOP" and y <= 0)
             self.screen, self.x = true, x
         end
         self.anchor, self.offset = anchor, y
@@ -1384,7 +1384,7 @@ do
         for _, frame in ipairs(frames) do
             if frame.shown and frame.destination == destination then
                 if frame.screen then
-                    assert(not screen and frame.anchor == UIParent and frame.offset < 0)
+                    assert(not screen and frame.anchor == UIParent and frame.offset <= 0)
                     screen = frame
                 else
                     assert(not overhead and frame.anchor == frame.parent and frame.parent ~= UIParent)
@@ -1393,6 +1393,10 @@ do
             end
         end
         return screen, overhead
+    end
+    local function at(card, centerX, down)
+        assert(math.abs(card.x * card.scale - centerX) < .001)
+        assert(math.abs(-card.offset * card.scale - down) < .001)
     end
     local function none()
         for _, f in ipairs(frames) do
@@ -1411,6 +1415,7 @@ do
     assert(screen and not overhead and screen.countdown == "Waiting for timing")
     assert(DockOClockDB.screenScale == 90 and DockOClockDB.billboardScale == 90)
     assert(screen.x == 0 and screen.scale == .9 and screen.onUpdate and #played == 1)
+    at(screen, 0, 52)
     for i = 1, 4 do tick(1) end
     local idrieth = attach(one, 276318)
     fire("NAME_PLATE_UNIT_ADDED", one)
@@ -1424,10 +1429,13 @@ do
     idrieth.behind = false
     fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED")
     assert(twin.shown and not twin.onUpdate and #played == 1)
+    command("anchor -120 85")
+    at(screen, -120, 85)
     command("billboard 125")
     assert(screen.scale == .9 and twin.scale == 1.25)
     command("screen 85")
     assert(screen.scale == .85 and twin.scale == 1.25)
+    at(screen, -120, 85)
     command("station 115")
     assert(DockOClockDB.stationScale == 115 and screen.scale == .85 and twin.scale == 1.25)
     assert(copies("Auberdine") == screen and select(2, copies("Auberdine")) == twin)
@@ -1451,6 +1459,8 @@ do
     screen, twin = copies("Auberdine")
     assert(screen and not screen.onUpdate and twin == overhead and DockOClockDB.showDockBoard)
     assert(screen.scale == .85 and twin.scale == 1.25)
+    assert(DockOClockDB.screenX == -120 and DockOClockDB.screenY == 85)
+    at(screen, -120, 85)
     fire("PLAYER_LEAVING_WORLD")
     none()
     assert(not timer)
@@ -1594,12 +1604,16 @@ do
 
     -- Fit Thamarian's three screen cards without shrinking the hovering boards
     -- or overwriting the requested screen size when the window is narrow.
-    local originalWidth = UIParent.GetWidth
+    local originalWidth, originalHeight = UIParent.GetWidth, UIParent.GetHeight
     function UIParent:GetWidth() return 720 end
+    function UIParent:GetHeight() return 130 end
     x, y, map = 6494.53, 801.78, 1
     plates, guids = {}, {}
     local hub = attach(one, 12656)
+    hub.y = 10 -- Keep the nameplate inside the short test window.
     command = login(nil)
+    local openings = #played
+    command("anchor -120 85")
     command("screen 150")
     command("billboard 75")
     local priorRight = -360
@@ -1608,16 +1622,31 @@ do
         assert(card and npc.parent == hub and npc.displayClock == card.displayClock)
         assert(card.scale < 1 and npc.scale == .75 and DockOClockDB.screenScale == 150)
         assert((card.x - card.width/2) * card.scale > priorRight)
+        assert(math.abs((card.height - card.offset) * card.scale - 130) < .001)
         priorRight = (card.x + card.width/2) * card.scale
     end
-    assert(priorRight < 360)
-    UIParent.GetWidth = originalWidth
+    assert(math.abs(priorRight - 344) < .001)
+    assert(DockOClockDB.screenX == -120 and DockOClockDB.screenY == 85)
+    UIParent.GetWidth, UIParent.GetHeight = originalWidth, originalHeight
     tick(1)
     assert(copies(west).scale == 1.5 and copies(west).clears == 0)
     assert(select(2, copies(west)).scale == .75)
+    local left = copies(southPier)
+    assert(math.abs((left.x - left.width/2) * left.scale + 584) < .001)
     command("billboard 100")
     assert(copies(west).scale == 1.5)
     command("screen 100")
+    local middle, right = copies(northPier), copies(west)
+    at(middle, -120, 85)
+    local leftX, rightX = left.x, right.x
+    command("anchor 500 0")
+    at(right, 584 - right.width/2, 0)
+    command("anchor reset")
+    at(left, leftX + 120, 52)
+    at(middle, 0, 52)
+    at(right, rightX + 120, 52)
+    assert(DockOClockDB.screenX == 0 and DockOClockDB.screenY == 52)
+    assert(#played == openings and left.clears + middle.clears + right.clears == 0)
 
     -- Voyager supplies two simultaneous departures on a shared tower.
     -- Reordering and removing rows must leave the surviving flaps alone.

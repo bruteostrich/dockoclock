@@ -1,8 +1,9 @@
 local _, ns = ...
 local Options = {}
 ns.Options = Options
-local db, category, refresh, sizeChanged, visibilityChanged
+local db, category, refresh, layoutChanged, visibilityChanged
 local MIN_SIZE, MAX_SIZE, SIZE_STEP = 50, 150, 5
+local DEFAULT_X, DEFAULT_Y, MAX_COORD = 0, 52, 99999
 local SIGN_ROWS, SIGN_TOP, SIGN_PITCH = 5, 440, 28
 local SIGN_HEADER = SIGN_TOP - 50
 local visibilityKeys = {
@@ -13,6 +14,25 @@ local function sizePercent(value)
     if type(value) == "number" and value >= MIN_SIZE and value <= MAX_SIZE then
         return math.floor(value / SIZE_STEP + 0.5) * SIZE_STEP
     end
+end
+
+local function coordinate(value, minimum)
+    if type(value) == "string" then
+        value = tonumber(value:match("^%s*([+-]?%d+)%s*$"))
+    end
+    if type(value) == "number" and value >= minimum and value <= MAX_COORD and value % 1 == 0 then
+        return value
+    end
+end
+
+local function setPosition(x, y)
+    x, y = coordinate(x, -MAX_COORD), coordinate(y, 0)
+    if not x or not y then return false end
+    local changed = db.screenX ~= x or db.screenY ~= y
+    db.screenX, db.screenY = x, y
+    if refresh then refresh(true) end
+    if changed and layoutChanged then layoutChanged() end
+    return true
 end
 
 -- Keep the legacy sound modes for existing characters and slash commands.
@@ -36,6 +56,10 @@ function Options.Change(cmd, arg)
         end
         return true
     end
+    if cmd == "anchor" then
+        if arg == "reset" then return setPosition(DEFAULT_X, DEFAULT_Y) end
+        return setPosition(arg:match("^(%S+)%s+(%S+)$"))
+    end
     if cmd == "station" or cmd == "billboard" or cmd == "screen" then
         local key, value
         if cmd == "billboard" and (arg == "world" or arg == "screen") then
@@ -47,7 +71,7 @@ function Options.Change(cmd, arg)
         local changed = db[key] ~= value
         db[key] = value
         if refresh then refresh() end
-        if changed and sizeChanged then sizeChanged() end
+        if changed and layoutChanged then layoutChanged() end
         return true
     end
     local enabled = db.sound ~= "off"
@@ -186,7 +210,7 @@ local function build(panel)
     local dockmasters = checkbox("dockmasters", 16, 40, "Dockmaster boards",
         "Attach boards to visible NPC nameplates, including your custom signs. Use /doclock dockmasters on or off.")
     local screen = checkbox("screen", 230, 40, "Screen board",
-        "Show nearby boats, zeppelins and Skycutters even when no dockmaster is visible. Use /doclock screen on or off.")
+        "Show nearby transports even when no dockmaster is visible. Use /doclock screen on or off. Screen position moves the whole row. Negative X moves left, positive X moves right and Y measures down from the top.")
     local factions = checkbox("factions", 444, 40, "All factions",
         "Include nearby transports from the opposing faction. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
     local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 76,
@@ -195,7 +219,43 @@ local function build(panel)
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
     local screenSize = slider("DockOClockScreenScaleSlider", "screen", "Screen board size", 154,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local master = checkbox("sound", 16, 220, "Play board sounds")
+    local position = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    position:SetPoint("TOPLEFT", 20, -199)
+    local function field(left, caption)
+        local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+        box:SetSize(60, 24)
+        box:SetPoint("TOPLEFT", left, -193)
+        box:SetAutoFocus(false)
+        local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        label:SetPoint("RIGHT", box, "LEFT", -12, 0)
+        label:SetText(caption)
+        return box
+    end
+    local xBox, yBox = field(252, "X from center"), field(418, "Y from top")
+    local function restorePosition()
+        position:SetText("Screen position")
+        xBox:SetText(tostring(db.screenX))
+        yBox:SetText(tostring(db.screenY))
+        xBox:ClearFocus()
+        yBox:ClearFocus()
+    end
+    local function applyPosition()
+        if not setPosition(xBox:GetText(), yBox:GetText()) then
+            position:SetText("|cffff6565Use integers, Y >= 0|r")
+        end
+    end
+    for _, box in ipairs({xBox, yBox}) do
+        box:SetScript("OnEnterPressed", applyPosition)
+        box:SetScript("OnEscapePressed", restorePosition)
+        box:SetScript("OnTabPressed", function(self)
+            local other = self == xBox and yBox or xBox
+            other:SetFocus()
+            other:HighlightText()
+        end)
+    end
+    action(494, 193, 72, "Apply", applyPosition)
+    action(572, 193, 72, "Reset", function() Options.Change("anchor", "reset") end)
+    local master = checkbox("sound", 16, 222, "Play board sounds")
     local tick = checkbox("tick", 16, 250, "Play countdown ticks")
     local five = checkbox("tickEvery", 40, 280, "Only tick on 5 and 0")
     local volume = slider("DockOClockVolumeSlider", "volume", "Board volume", 344,
@@ -297,7 +357,7 @@ local function build(panel)
             or "Use < and > to change a sign's stop. Signs are saved for this character.")
     end
 
-    refresh = function()
+    refresh = function(resetFields)
         syncing = true
         local enabled = db.sound ~= "off"
         local audible = enabled and db.volume > 0
@@ -311,6 +371,7 @@ local function build(panel)
         station(db.stationScale)
         billboard(db.billboardScale)
         screenSize(db.screenScale)
+        if resetFields then restorePosition() end
         volume(db.volume)
         rollTest:SetEnabled(audible)
         tickTest:SetEnabled(audible and db.tick)
@@ -324,9 +385,9 @@ local function build(panel)
         showSigns()
         syncing = false
     end
-    panel:SetScript("OnShow", refresh)
+    panel:SetScript("OnShow", function() refresh(true) end)
     panel:SetScript("OnHide", function() ns.Audio.Preview(nil) end)
-    refresh()
+    refresh(true)
 end
 
 local function register()
@@ -344,13 +405,15 @@ local function register()
     return true
 end
 
-function Options.Init(settings, onSizeChanged, onVisibilityChanged)
-    db, sizeChanged, visibilityChanged = settings, onSizeChanged, onVisibilityChanged
+function Options.Init(settings, onLayoutChanged, onVisibilityChanged)
+    db, layoutChanged, visibilityChanged = settings, onLayoutChanged, onVisibilityChanged
     for _, key in pairs(visibilityKeys) do db[key] = db[key] ~= false end
     db.stationScale = sizePercent(db.stationScale) or 100
     db.billboardScale = sizePercent(db.billboardScale) or 100
     -- Older characters used billboardScale for both displays.
     db.screenScale = sizePercent(db.screenScale) or db.billboardScale
+    db.screenX = coordinate(db.screenX, -MAX_COORD) or DEFAULT_X
+    db.screenY = coordinate(db.screenY, 0) or DEFAULT_Y
     db.billboardScreen = db.billboardScreen == true
     if db.sound == "off" then db.tick = db.tick ~= false
     else db.tick = db.sound ~= "board" end

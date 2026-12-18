@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Screen board size** and **Overhead board size** now adjust independently. Both keep your previous small board size when you upgrade.
+- Set **Screen position** in Settings to move all nearby countdowns together. Use **Reset** to return to the top center. You can also use `/doclock anchor -120 85` and `/doclock anchor reset`.
 - Both Undercity zeppelin countdowns now appear on screen within 160 yards of their respective platforms and stay visible through 175 yards.
 - In Southshore the Auberdine screen countdown opens within 115 yards of Raul Sweete or the pier and stays visible through 130 yards.
 - At Menethil Harbor the Southshore screen countdown now opens within 185 yards of Don Pompa or the boarding point and stays visible through 200 yards.
@@ -15,7 +16,7 @@
 - Added **All factions** beside **Dockmaster boards** and **Screen board**. It starts on, so Alliance characters can see both Grom’gol zeppelins even when Voyager omits them. The station board keeps its own filters.
 - Auberdine now picks one visible Sentinel per north and south pier by location, including after a login or layer change. Thamarian keeps all three boards. The west pier gets an extra board only if you bind one.
 - Saved Myizz Luckycatch signs now follow him across spawn ID changes in Stranglethorn Vale. `/doclock debug` explains when an individual sign has a different or unavailable spawn ID.
-- Restored the screen board near transports. It stays at the top when the same countdown appears over a dockmaster. Both displays start on and have separate checkboxes in Settings. Use `/doclock screen off` or `/doclock dockmasters off` to hide one.
+- Restored the screen board near transports. It stays visible when the same countdown appears over a dockmaster. Both displays start on and have separate checkboxes in Settings. Use `/doclock screen off` or `/doclock dockmasters off` to hide one.
 - Clipped the minimap watch and its background to a circle so the corners stay inside the rim.
 - Click **ARRIVALS** beside **DEPARTURES** on the station board to see countdowns to the destination pier. The board remembers the selected tab per character and shows **ARRIVED 00:00** while the vessel is docked.
 - Fixed missing Skycutter boards over the Windshapers Dockmaster (275270) and Brix Xizzix (262502) when a nearby service list filters out Horde routes. The station board still uses your faction filters.

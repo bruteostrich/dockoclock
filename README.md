@@ -1,6 +1,6 @@
 # Dock O’Clock 0.4.8
 
-Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear along the top of the screen. When a dockmaster’s nameplate is visible, the same trip also appears above it. Click the minimap watch to see departures and arrivals across the world.
+Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. Click the minimap watch to see departures and arrivals across the world.
 
 ## Install
 
@@ -43,14 +43,15 @@ A new status takes 2.15 seconds. Each second, just the changing digits flip in 1
 
 **Try it at the pier.** With a board visible, type `/doclock demo` to see a 13-second countdown and boarding example. The destination reads **DEMO ONLY** throughout. The real board returns automatically or immediately with `/doclock replay`. Sample times stay on the display and never enter observation history or sharing.
 
-## Board size and sound settings
+## Board size, position and sound settings
 
 Type `/doclock settings` or go to **Settings → AddOns → Dock O’Clock**. Changes are saved per character. Use **Test roll** and **Test tick** to listen at close range anywhere.
 
 - **Dockmaster boards** controls overhead boards, including custom NPC signs. Turning it off keeps your saved signs.
-- **Screen board** controls the top row. Both displays start enabled. You can turn either or both off and still collect timings and use the station board.
+- **Screen board** controls the row of nearby countdowns. Both displays start enabled. You can turn either or both off and still collect timings and use the station board.
 - **All factions** starts on. At Grom’gol, for example, Alliance characters see both **Orgrimmar** and **Undercity**. Uncheck it to limit the screen and NPC boards to friendly and neutral routes. The station board has its own filters.
 - **Station board size**, **Overhead board size** and **Screen board size** adjust independently from 50% to 150% in 5% steps. All start at 100% on a new character. When upgrading, both overhead and screen boards keep your old small board size until you change them.
+- **Screen position** moves the whole row at every stop. Enter whole UI units and click **Apply** or press Enter. X starts at the horizontal center, with negative values to the left and positive values to the right. Y measures down from the top. **Reset** restores X 0 and Y 52. If the row would run off the screen, it shifts to fit and returns to your saved position when there’s room.
 - At 100%, each dockmaster board is about 4.6 yards wide. Try `/doclock billboard 75` for 3.45 yards. Use `/doclock billboard screen` for a fixed overhead size or `/doclock billboard world` to restore distance scaling. Both modes use the overhead percentage.
 - **Play board sounds** mutes or restores all sounds while keeping the other selections.
 - **Play countdown ticks** controls the countdown click. Uncheck it to keep just opening and status rolls.
@@ -209,8 +210,9 @@ Dock O’Clock leaves navigation and nameplate settings alone. With no usable re
 | `/doclock bind west` or `/doclock unbind west` | Auberdine shortcut: show that pier over the targeted guard, or clear it. Also accepts `north` and `south`. |
 | `/doclock replay` | Replay the opening on visible boards using current timing data. |
 | `/doclock demo` | Run the labeled sample on visible boards, even when no timing is available. |
-| `/doclock settings` | Open the visibility, size, sound and sign settings. |
+| `/doclock settings` | Open the visibility, size, position, sound and sign settings. |
 | `/doclock station 85`, `/doclock billboard 115` or `/doclock screen 95` | Set the station, overhead or screen board size by percentage. All accept 50–150. |
+| `/doclock anchor -120 85` or `/doclock anchor reset` | Center the screen row 120 units left of center and 85 down from the top, or restore its default position. |
 | `/doclock billboard world` or `/doclock billboard screen` | Scale dockmaster boards with distance (default) or use a fixed screen size. |
 | `/doclock sound` | Check sound, tick and volume settings. |
 | `/doclock sound on` or `/doclock sound off` | Enable or mute board sounds while keeping your tick and volume preferences. |

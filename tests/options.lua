@@ -2,7 +2,7 @@ local ns = ...
 local options, audio = ns.Options, ns.Audio
 local widgets, sounds, stopped, captions = {}, {}, {}, {}
 local now, panel, opened, combat = 0
-local db = { sound = "board", volume = 0/0, billboardScale = 0/0 }
+local db = { sound = "board", volume = 0/0, billboardScale = 0/0, screenX = 0/0, screenY = -1 }
 local resized = 0
 local function onResize()
     resized = resized + 1
@@ -44,6 +44,11 @@ local function widget(kind)
     function control:SetChecked(checked) self.checked = checked end
     function control:GetChecked() return self.checked end
     function control:SetText(text) self.text = text end
+    function control:GetText() return self.text end
+    function control:SetAutoFocus(value) self.autoFocus = value end
+    function control:SetFocus() self.focused = true end
+    function control:ClearFocus() self.focused = false end
+    function control:HighlightText() self.highlighted = true end
     function control:CreateFontString()
         local text = widget("FontString")
         text.parent = self
@@ -88,6 +93,7 @@ options.Init(db, onResize, onVisibility)
 assert(db.showDockBoard and db.showDockmasters and db.showAllFactions and #visibility == 0)
 assert(db.sound == "board" and not db.tick and db.volume == 100 and db.tickEvery == 1)
 assert(db.stationScale == 100 and db.billboardScale == 100 and db.screenScale == 100 and resized == 0)
+assert(db.screenX == 0 and db.screenY == 52)
 assert(options.Change("station", "124") and db.stationScale == 125 and resized == 1)
 assert(not options.Change("station", "151") and not options.Change("billboard", "49"))
 assert(not options.Change("station", "bad") and not options.Change("billboard", 0/0))
@@ -112,12 +118,19 @@ combat = false
 assert(options.Open() and opened and panel.shown and #sounds == 0)
 local dockmasters, screen, factions, master, tick, five = table.unpack(widgets.CheckButton)
 local station, billboard, screenSize, slider = table.unpack(widgets.Slider)
+local xBox, yBox = table.unpack(widgets.EditBox)
+local apply, reset, rollTest, tickTest = table.unpack(widgets.Button)
 assert(#widgets.CheckButton == 6 and dockmasters.checked and screen.checked and factions.checked)
 assert(dockmasters.top == screen.top and dockmasters.left + dockmasters.hitWidth < screen.left)
 assert(screen.top == factions.top and screen.left + screen.hitWidth < factions.left)
 assert(factions.left + factions.hitWidth <= 644 and factions.top + factions.h < station.top)
 assert(station.top + station.h + 16 < billboard.top and billboard.top + billboard.h + 16 < screenSize.top)
-assert(screenSize.top + screenSize.h + 16 < master.top)
+assert(screenSize.top + screenSize.h + 16 < xBox.top and xBox.top + xBox.h < master.top)
+assert(xBox.top == yBox.top and yBox.top == apply.top and apply.top == reset.top)
+assert(xBox.left + xBox.w < yBox.left and yBox.left + yBox.w < apply.left)
+assert(apply.left + apply.w < reset.left and reset.left + reset.w <= 644)
+assert(not xBox.autoFocus and not yBox.autoFocus and xBox.text == "0" and yBox.text == "52")
+assert(apply.text == "Apply" and reset.text == "Reset")
 
 -- Each switch applies immediately to its own board and survives a reload.
 dockmasters:Click()
@@ -163,7 +176,6 @@ assert(db.screenScale == 100 and screenSize.value == 100 and screenSize.readout.
 assert(options.Change("billboard", "81") and resized == 2 and billboard.value == 80)
 station:SetValue(150)
 assert(resized == 3 and db.stationScale == 150 and db.billboardScale == 80 and #sounds == 0)
-local rollTest, tickTest = widgets.Button[1], widgets.Button[2]
 assert(rollTest.left > master.left + master.hitWidth and tickTest.left > rollTest.left + rollTest.w)
 assert(rollTest.top + rollTest.h < slider.top - 22)
 assert(master.checked and not tick.checked and slider.value == 100)
@@ -249,7 +261,7 @@ options.Init(db, onResize)
 assert(db.billboardScreen and options.Change("billboard", "world") and not db.billboardScreen and resized == 5)
 assert(options.Change("billboard", "world") and resized == 5)
 
--- Sizing a hidden screen row leaves it off and the other scales intact.
+-- Moving or sizing a hidden screen row leaves it off and the other scales intact.
 assert(options.Change("screen", "off"))
 screenSize:SetValue(85)
 assert(not screen.checked and db.screenScale == 85 and screenSize.readout.text == "85%")
@@ -257,9 +269,34 @@ assert(db.billboardScale == 110 and db.stationScale == 105 and resized == 6)
 assert(options.Change("screen", "84") and screenSize.value == 85 and resized == 6)
 assert(not options.Change("screen", "49") and not options.Change("screen", "151"))
 assert(not options.Change("screen", 0/0) and db.screenScale == 85)
+xBox:SetText("-150")
+xBox.scripts.OnTabPressed(xBox)
+assert(yBox.focused and yBox.highlighted)
+yBox:SetText("95")
+apply:Click()
+assert(db.screenX == -150 and db.screenY == 95 and resized == 7 and not yBox.focused and not screen.checked)
 options.Init(db, onResize, onVisibility)
-assert(options.Open() and screenSize.value == 85)
+assert(options.Open() and xBox.text == "-150" and yBox.text == "95" and screenSize.value == 85)
 assert(options.Change("screen", "on") and screen.checked)
+for _, bad in ipairs({"", "52.5", "a", "-10"}) do
+    xBox:SetText("44")
+    yBox:SetText(bad)
+    apply:Click()
+    assert(db.screenX == -150 and db.screenY == 95 and resized == 7)
+end
+yBox.scripts.OnEscapePressed(yBox)
+assert(xBox.text == "-150" and yBox.text == "95")
+xBox:SetText("25")
+yBox:SetText("0")
+yBox.scripts.OnEnterPressed(yBox)
+assert(db.screenX == 25 and db.screenY == 0 and resized == 8)
+assert(not options.Change("anchor", "wrong 50") and not options.Change("anchor", "10 -1"))
+assert(options.Change("anchor", "-50 100") and xBox.text == "-50" and yBox.text == "100" and resized == 9)
+reset:Click()
+assert(db.screenX == 0 and db.screenY == 52 and xBox.text == "0" and yBox.text == "52")
+assert(resized == 10 and db.screenScale == 85 and db.billboardScale == 110 and db.stationScale == 105)
+reset:Click()
+assert(resized == 10)
 
 -- The signs list pages, steps a sign's stop and removes signs.
 do
@@ -274,7 +311,7 @@ do
     -- with just two signs. Both hints belong between the heading and rows.
     local hint = caption("Target an NPC")
     local help = caption("/doclock bind").parent
-    local first, last = widgets.Button[3], widgets.Button[17]
+    local first, last = widgets.Button[5], widgets.Button[19]
     assert(help.mouse and help.top + help.h <= hint.top and hint.top + 16 <= first.top)
     assert(last.top + last.h <= 600 - 12)
     local commands, lines = {}, {}
@@ -340,12 +377,12 @@ do
     assert(visible["Sentinel · north pier"] and visible["Sentinel · south pier"])
     assert(not signs.List()[4].pier and not signs.List()[5].pier)
     local buttons = widgets.Button
-    -- Test roll, test tick, then five rows of <, >, Remove, then page <, >, Clear all.
+    -- Position and preview buttons, five rows of <, >, Remove, then page <, >, Clear all.
     local pier = assert(visible["Sentinel · west pier"])
-    buttons[10]:Click() -- Advance the third row to another stop.
+    buttons[12]:Click() -- Advance the third row to another stop.
     assert(pier.text == "Sentinel · this one" and not signs.List()[3].pier)
-    local prev1, next1, remove1 = buttons[3], buttons[4], buttons[5]
-    local prevPage, nextPage, clear = buttons[18], buttons[19], buttons[20]
+    local prev1, next1, remove1 = buttons[5], buttons[6], buttons[7]
+    local prevPage, nextPage, clear = buttons[20], buttons[21], buttons[22]
     assert(prevPage.enabled == false and nextPage.enabled == true and clear.enabled == true)
     local before = signs.List()[1].stop
     next1:Click()

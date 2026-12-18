@@ -42,7 +42,7 @@ local function render()
     local mine = not settings.showAllFactions and ns.Routes.PlayerFaction()
     screenStops = settings.showDockBoard and visible(screenArea, mine) or empty
     overheadStops = settings.showDockmasters and visible(view(), mine) or empty
-    ns.Display.RenderDock(screenStops, settings.screenScale, previousPlates)
+    ns.Display.RenderDock(screenStops, settings, previousPlates)
     renderPlates()
 end
 
@@ -379,6 +379,11 @@ SlashCmdList.DOCKOCLOCK = function(input)
         if not ns.Options.Open() then
             message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/factions on/off, station/billboard/screen 50–150.")
         end
+    elseif cmd == "anchor" then
+        local changed = ns.Options.Change(cmd, arg)
+        local status = string.format("Screen position X %d · Y %d down from top", settings.screenX, settings.screenY)
+        if not changed then status = status .. " · /doclock anchor X Y or /doclock anchor reset" end
+        message(status)
     elseif (cmd == "screen" and not number) or cmd == "dockmasters" or cmd == "factions" or cmd == "fallback" then
         local key = cmd == "fallback" and "screen" or cmd
         local changed = (arg == "on" or arg == "off") and ns.Options.Change(key, arg)
@@ -421,6 +426,6 @@ SlashCmdList.DOCKOCLOCK = function(input)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, dockmasters on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
+        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
     end
 end
