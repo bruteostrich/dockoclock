@@ -16,6 +16,7 @@ NauticWire.lua
 Nauticus.lua
 OneForAll.lua
 Observer.lua
+SharingStats.lua
 Sync.lua
 Standalone.lua
 Voyager.lua

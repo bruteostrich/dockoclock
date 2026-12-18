@@ -23,6 +23,7 @@ local function advance(seconds)
     end
 end
 C_ChatInfo = {}
+function C_ChatInfo.IsSendableAddonMessageType(channel) return channel == "YELL" end
 function C_ChatInfo.RegisterAddonMessagePrefix(p)
     assert(p == "VYF1")
     return registration

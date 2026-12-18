@@ -111,7 +111,9 @@ end
 
 function Ledger.ValidReport(id, epochMs, seenAt, now)
     -- Reject old packets on the wire without deleting saved observations.
-    return validTiming(id, epochMs, seenAt, now) and now - seenAt < Ledger.MAX_PACKET_AGE
+    if not validTiming(id, epochMs, seenAt, now) then return false, "invalid" end
+    if now - seenAt >= Ledger.MAX_PACKET_AGE then return false, "expired" end
+    return true
 end
 
 -- Voyager can drop an observation from its API after two hours. Keep the
@@ -138,25 +140,27 @@ function Ledger.Import(id, epochMs, seenAt, tier, verified)
 end
 
 -- Returns true when the stored record changed, and a second true when a new
--- verified time arrived that is worth passing on.
+-- verified time arrived that is worth passing on. A third result explains
+-- why an incoming timing did not update the clock.
 function Ledger.Receive(id, epochMs, seenAt, sender, channel, origin)
     local path, now = ns.Paths[id], GetServerTime()
-    if not Ledger.ValidReport(id, epochMs, seenAt, now) then return false end
+    local valid, reason = Ledger.ValidReport(id, epochMs, seenAt, now)
+    if not valid then return false, false, reason end
     local epoch = epochMs % path.period
     local tier = (channel == "GUILD" or channel == "BNET") and 2 or 3
     local current = Ledger.Get(id)
     local held = current and Ledger.Tier(current, now)
 
     -- A matching public refresh must not strip our ride of its priority.
-    if current and current.tier == 1 and tier > held then return false end
+    if current and current.tier == 1 and tier > held then return false, false, "priority" end
 
     -- A matching report at least 20 minutes newer updates the timestamp
     -- without relaying it any further.
     if current and current.verified and agree(current.epochMs, epoch, path.period) then
-        if seenAt < current.seenAt + Ledger.REFRESH then return false end
+        if seenAt < current.seenAt + Ledger.REFRESH then return false, false, "duplicate" end
         if tier == 3 then
             local agreed, _, bestSeen, bestOrigin = vote(id, epoch, seenAt, sender, origin, path.period, now)
-            if not agreed then return false end
+            if not agreed then return false, false, "vote" end
             seenAt, origin = bestSeen, bestOrigin
         end
         -- Preserve the record identity so Standalone keeps the departure
@@ -170,16 +174,17 @@ function Ledger.Receive(id, epochMs, seenAt, sender, channel, origin)
         if not current or not current.verified or seenAt > current.seenAt then
             return store(id, epoch, seenAt, 2, true, origin)
         end
-        return false
+        return false, false, "older"
     end
 
-    if current and current.verified and held < 3 then return false end
+    if current and current.verified and held < 3 then return false, false, "priority" end
     local agreed, bestEpoch, bestSeen, bestOrigin = vote(id, epoch, seenAt, sender, origin, path.period, now)
     if current and current.verified then
-        if not agreed or bestSeen <= current.seenAt then return false end
+        if not agreed then return false, false, "vote" end
+        if bestSeen <= current.seenAt then return false, false, "older" end
         return store(id, bestEpoch, bestSeen, 3, true, bestOrigin)
     end
     if agreed then return store(id, bestEpoch, bestSeen, 3, true, bestOrigin) end
-    if current and seenAt <= current.seenAt then return false end
+    if current and seenAt <= current.seenAt then return false, false, "older" end
     return store(id, epoch, seenAt, 3, false, origin)
 end

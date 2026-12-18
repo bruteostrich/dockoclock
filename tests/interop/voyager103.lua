@@ -9,6 +9,7 @@ function IsInGuild() return true end
 function UnitFullName() return "Rider", "Realm" end
 function UnitPosition() return -14298, 539, 0, 0 end
 C_ChatInfo = { RegisterAddonMessagePrefix = function() return 0 end }
+function C_ChatInfo.IsSendableAddonMessageType(channel) return channel == "YELL" end
 function C_ChatInfo.SendAddonMessage(prefix, payload, channel)
     assert(prefix == "VYF1")
     mailbox[channel] = payload

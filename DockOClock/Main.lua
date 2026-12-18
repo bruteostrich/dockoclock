@@ -108,7 +108,8 @@ end
 local function sharingStatus()
     if voyager then return "sharing managed by Voyager" end
     if not settings.sync then return "sharing off" end
-    return ns.Sync.Enabled() and "sharing on" or "sharing unavailable"
+    if not ns.Sync.Enabled() then return "sharing unavailable" end
+    return ns.Sync.CanSendYell() and "sharing on · YELL enabled" or "sharing on · YELL unavailable"
 end
 
 local function sharingReport()
@@ -165,6 +166,7 @@ local function login()
     resize()
     ns.Minimap.Init(settings, ns.Station.Toggle)
     settings.sync = settings.sync ~= false
+    if ns.SharingStats then ns.SharingStats.Start(settings) end
     local realm = ns.Ledger.Start()
     ns.Nauticus.Start(realm)
     -- Only one addon on this client should answer VYF1 requests.
@@ -431,16 +433,22 @@ SlashCmdList.DOCKOCLOCK = function(input)
     elseif cmd == "debug" then
         debugTarget()
     elseif cmd == "sync" then
+        if arg == "stats" or arg == "reset" then
+            if not ns.SharingStats then return message("Restart WoW to load the sharing diagnostics.") end
+            if arg == "stats" then return ns.SharingStats.Report(message, sharingStatus()) end
+            ns.SharingStats.Start(settings, true)
+            return message("Cleared saved sharing totals. Timings and sharing settings are unchanged.")
+        end
         if arg == "on" or arg == "off" then
             settings.sync = arg == "on"
             configureSync()
         end
-        message(sharingReport())
+        message(sharingReport() .. " · /doclock sync stats for saved totals")
     elseif cmd == "offset" and number and number >= 0 and number <= 100 then
         settings.offset = math.floor(number)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
+        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off/stats/reset")
     end
 end

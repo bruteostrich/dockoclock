@@ -11,6 +11,7 @@ C_Timer = { After = function(delay, run)
     jobs[#jobs + 1] = { due = now + delay, run = run }
 end }
 C_ChatInfo = {
+    IsSendableAddonMessageType = function(channel) return channel == "YELL" end,
     RegisterAddonMessagePrefix = function() return 0 end,
     SendAddonMessage = function(prefix, text, channel)
         assert(prefix == "VYF1" and #text <= 230)

@@ -22,7 +22,9 @@ local playerName, origin, ruleset
 local pending, wanted, published = {}, nil, {}
 local nextSend, nextRequest, nextReply, publicLog = {}, {}, {}, {}
 local publicQuietUntil = 0
+local yellRejected = false
 local sent, received = 0, 0
+local countEvent = ns.SharingStats and ns.SharingStats.Count or function() end
 local seen, carry, friendReply = {}, {}, {}
 local friendRequestAt = 0
 local position
@@ -97,8 +99,17 @@ function Sync.Stats()
     return sent, received
 end
 
+-- Forever added the capability check alongside addon YELL support.
+-- Older clients have neither. Never send a probe or use public chat.
+function Sync.CanSendYell()
+    local check = C_ChatInfo and C_ChatInfo.IsSendableAddonMessageType
+    if yellRejected or not check then return false end
+    local ok, supported = pcall(check, "YELL")
+    return ok and not (issecretvalue and issecretvalue(supported)) and supported == true
+end
+
 local function available(channel)
-    if channel == "YELL" then return true end
+    if channel == "YELL" then return Sync.CanSendYell() end
     if channel == "GUILD" then return IsInGuild and IsInGuild() end
     if not IsInGroup or not IsInGroup() then return false end
     if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
@@ -114,14 +125,49 @@ local function delayFor(channel, now)
     return ready - now
 end
 
+local function failed(channel, reason)
+    countEvent(channel, "failed", reason)
+    return false
+end
+
+-- Some clients return a boolean before the enum. Never pass a thrown
+-- error's contents or a restricted return value to saved diagnostics.
+local function sendFailure(ok, result, ...)
+    if not ok then return "exception" end
+    local last = select(-1, result, ...)
+    if issecretvalue and (issecretvalue(result) or issecretvalue(last)) then return "restricted" end
+    if type(result) == "number" and result ~= 0 then return "code", result end
+    if type(last) == "number" and last ~= 0 then return "code", last end
+    if result == false or last == false then return "false" end
+end
+
+local function submitted(channel, text, ...)
+    local request = text:sub(3, 3) == "R"
+    local reason, code = sendFailure(...)
+    if reason then
+        -- A real InvalidChatType overrides an optimistic capability until
+        -- the next UI load. Throttling and combat don't disable the channel.
+        if channel == "YELL" and code then
+            local results = Enum and Enum.SendAddonMessageResult
+            if code == (results and results.InvalidChatType or 4) then
+                yellRejected, pending.YELL, carry = true, nil, {}
+            end
+        end
+        if ns.SharingStats then ns.SharingStats.ApiFailure(channel, request, reason, code) end
+        return failed(channel, "api")
+    end
+    sent = sent + 1
+    countEvent(channel, request and "sentRequests" or "sentReports")
+    return true
+end
+
 local function send(channel, text, now)
-    if not Sync.Enabled() or not available(channel) or delayFor(channel, now) > 0
-        or #text > 230 or (InCombatLockdown and InCombatLockdown()) then return false end
+    if not Sync.Enabled() or not available(channel) or delayFor(channel, now) > 0 then return false end
+    if #text > 230 then return failed(channel, "format") end
+    if InCombatLockdown and InCombatLockdown() then return failed(channel, "combat") end
     -- Even a rejected send must not turn into a retry loop.
     nextSend[channel] = now + (channel == "YELL" and 180 or 5)
-    local ok, result = pcall(C_ChatInfo.SendAddonMessage, prefix, text, channel)
-    if not ok or result == false or (type(result) == "number" and result ~= 0) then return false end
-    sent = sent + 1
+    if not submitted(channel, text, pcall(C_ChatInfo.SendAddonMessage, prefix, text, channel)) then return false end
     if channel == "YELL" then
         if #publicLog == 6 then table.remove(publicLog, 1) end
         publicLog[#publicLog + 1] = now
@@ -155,12 +201,11 @@ end
 
 local function whisperFriend(id, text)
     local deliver = (C_BattleNet and C_BattleNet.SendGameData) or BNSendGameData
-    if not deliver or not Sync.Enabled() or #text > 230
-        or (InCombatLockdown and InCombatLockdown()) then return false end
-    local ok, result = pcall(deliver, id, prefix, text)
-    if not ok or result == false or (type(result) == "number" and result ~= 0) then return false end
-    sent = sent + 1
-    return true
+    if not Sync.Enabled() then return false end
+    if not deliver then return failed("BNET", "unavailable") end
+    if #text > 230 then return failed("BNET", "format") end
+    if InCombatLockdown and InCombatLockdown() then return failed("BNET", "combat") end
+    return submitted("BNET", text, pcall(deliver, id, prefix, text))
 end
 
 local function phaseOf(path, record)
@@ -199,7 +244,7 @@ end
 
 -- A packet has one hop limit and room for six routes. Keep the remainder
 -- queued for the next slot and recheck the underlying observation each time.
-local function queue(channel, path, delay, direct, ttl)
+local function queue(channel, path, delay, direct, ttl, requested)
     ttl = channel == "YELL" and (ttl or 0) or 0
     local batch = pending[channel] or {}
     local record = ns.Ledger.Get(path)
@@ -207,7 +252,10 @@ local function queue(channel, path, delay, direct, ttl)
     local prior = batch[path]
     if not prior or prior.record ~= record or prior.seenAt ~= record.seenAt
         or direct or (not prior.direct and ttl > prior.ttl) then
-        batch[path] = { record = record, seenAt = record.seenAt, direct = direct == true, ttl = ttl }
+        batch[path] = { record = record, seenAt = record.seenAt, direct = direct == true, ttl = ttl,
+            requested = requested or (prior and prior.requested) }
+    elseif requested then
+        prior.requested = true
     end
     if pending[channel] then return end
     pending[channel] = batch
@@ -236,13 +284,15 @@ local function queue(channel, path, delay, direct, ttl)
             if x.direct ~= y.direct then return x.direct == true end
             return a < b
         end)
-        local hops, entries = batch[paths[1]].ttl, {}
+        local hops, entries, answered = batch[paths[1]].ttl, {}, false
         for _, k in ipairs(paths) do
             if batch[k].ttl ~= hops or #entries == 6 then break end
             entries[#entries + 1] = data[k]
+            if batch[k].requested then answered = true end
             batch[k] = nil
         end
         if not send(channel, "~RS|ttl=" .. hops .. "|d=" .. table.concat(entries, ","), now) then return end
+        if answered then nextReply[channel] = now + 60 end
         for i = 1, #entries do
             local key = gossipKey(channel, paths[i], now)
             if key then seen[key] = now end
@@ -258,7 +308,7 @@ end
 -- Voyager's yell relay: up to three hops, with a random delay so that one
 -- nearby relay usually answers and the others hear it and stand down.
 local function queueYell(path, ttl, now, force)
-    if ttl < 0 or (not force and recentlySent("YELL", path, now, 900)) then return end
+    if ttl < 0 or not Sync.CanSendYell() or (not force and recentlySent("YELL", path, now, 900)) then return end
     local delay = 5 + math.random() * 15
     queue("YELL", path, math.max(delay, delayFor("YELL", now)), false, ttl)
 end
@@ -297,7 +347,7 @@ function Sync.Publish(path)
     end
     sendToFriends(path, now)
     -- Repeat once at the next dock unless a relay is heard first.
-    if position then
+    if position and Sync.CanSendYell() then
         carry[path] = { x = position.x, y = position.y, map = position.map, at = now, record = record }
     end
 end
@@ -421,13 +471,19 @@ local function reply(channel, mask, now, friend)
         end
         return
     end
-    if now < (nextReply[channel] or 0) or delayFor(channel, now) > 0 then return end
+    -- A login request can occupy our own send slot just as another player
+    -- asks. Merge their routes into the normal queue. Only a successful
+    -- answer starts the separate one-minute duplicate-reply limit.
+    if now < (nextReply[channel] or 0) or (channel == "YELL" and not Sync.CanSendYell()) then return end
+    local wait, deferred = delayFor(channel, now), false
     for path, flag in pairs(bits) do
         if math.floor(mask / flag) % 2 == 1 and entry(path, now) then
-            nextReply[channel] = now + 60
-            queue(channel, path, 1 + math.random() * 3)
+            local batch = pending[channel]
+            if wait > 0 and not (batch and batch[path]) then deferred = true end
+            queue(channel, path, math.max(wait, 1 + math.random() * 3), false, 0, true)
         end
     end
+    if deferred then countEvent(channel, "deferred") end
 end
 
 -- Pass a newly verified time on, as Voyager does: a public report loses one
@@ -461,24 +517,62 @@ local function decode(wire)
 end
 
 local senders, count, window = {}, 0, nil
+local function reject(channel, reason)
+    countEvent(channel, "rejected", reason)
+    return false
+end
+
+-- A single report packet can contain several independent route updates.
+local function receiveTiming(item, channel, sender, ttl, now, seenPaths)
+    local code, epoch, age, hash = item:match("^([%w%-]+):(%d+):(%d+):([%x+]+)$")
+    if not code or #epoch > 10 or #age > 4
+        or not (hash:match("^%x%x%x%x$") or hash:match("^%x%x%x%x%+%x%x%x%x$")) then
+        return reject(channel, "format")
+    end
+    local path = code:match("^%d+$") and ("path-" .. code) or code
+    if not bits[path] or not ns.Paths[path] then return reject(channel, "route") end
+    if seenPaths[path] then return reject(channel, "duplicate") end
+    local epochMs, seenAt = tonumber(epoch) * 1000.0, now - tonumber(age)
+    local valid, problem = ns.Ledger.ValidReport(path, epochMs, seenAt, now)
+    if not valid then return reject(channel, problem) end
+    seenPaths[path] = true
+    if now - seenAt < ns.Ledger.FRESH then
+        if channel == "GUILD" then suppressReply(path, epochMs) end
+        if channel == "YELL" then
+            publicQuietUntil = now + 60
+            overheard(path, epochMs, sender, ttl)
+        end
+    end
+    local changed, fresh, reason = ns.Ledger.Receive(path, epochMs, seenAt, sender, channel, hash:lower())
+    if not changed then return reject(channel, reason or "invalid") end
+    local record = ns.Ledger.Get(path)
+    countEvent(channel, record and record.verified and "confirmed" or "tentative", path)
+    if fresh then relay(path, channel, ttl, now) end
+    return true
+end
+
 function Sync.Receive(p, wire, channel, sender)
-    if not Sync.Enabled() or not readable(p) or p ~= prefix or not readable(channel) or not allowed[channel]
-        or not readable(wire) or #wire > 230 or not readable(sender) or #sender > 128
-        or sender:match("^[^-]+") == playerName then return false end
+    if not Sync.Enabled() or not readable(p) or p ~= prefix then return false end
+    if readable(sender) and sender:match("^[^-]+") == playerName then return false end
+    if not readable(channel) or not allowed[channel] then return reject("OTHER", "channel") end
+    if not readable(wire) or not readable(sender) then return reject(channel, "restricted") end
+    if #wire > 230 or #sender > 128 then return reject(channel, "format") end
     local now = GetServerTime()
     if window ~= now then senders, count, window = {}, 0, now end
     local key = channel .. ":" .. sender
-    if senders[key] or count >= 32 then return false end
+    if senders[key] or count >= 32 then return reject(channel, "flood") end
     senders[key], count = true, count + 1
     local packet = decode(wire)
-    if not packet then return false end
+    if not packet then return reject(channel, wire:sub(1, 2) == "~Z" and "compressed" or "format") end
     local friend = channel == "BNET" and tonumber(sender:match("^bnet:(%d+)$"))
-    if channel == "BNET" and not validFriendID(friend) then return false end
+    if channel == "BNET" and not validFriendID(friend) then return reject(channel, "restricted") end
+    if friend and packet:match("|rs=(%w+)") ~= ruleset then return reject(channel, "ruleset") end
     local mask = packet:match("^R|v=[01]%.[%d%.]+|m=(%x+)|h=%x%x%x%x%x%x$")
     if friend then mask = packet:match("^R|v=[01]%.[%d%.]+|m=(%x+)|h=%x%x%x%x%x%x|rs=" .. ruleset .. "$") end
     if mask and #mask <= 4 then
         if channel == "YELL" then publicQuietUntil = now + 60 end
         received = received + 1
+        countEvent(channel, "requests")
         reply(channel, tonumber(mask, 16), now, friend)
         return false
     end
@@ -487,42 +581,27 @@ function Sync.Receive(p, wire, channel, sender)
     if friend then
         local tag
         ttl, tag, data = packet:match("^S|ttl=([0-3])|rs=(%w+)|d=([^|]+)$")
-        if tag ~= ruleset then return false end
+        if tag ~= ruleset then return reject(channel, "format") end
     end
-    if not data then return false end
+    if not data then return reject(channel, "format") end
     ttl = tonumber(ttl)
     received = received + 1
+    countEvent(channel, "reports")
     local accepted, seenPaths, n = false, {}, 0
     for item in data:gmatch("[^,]+") do
         n = n + 1
-        if n > 6 then break end
-        local code, epoch, age, hash = item:match("^([%w%-]+):(%d+):(%d+):([%x+]+)$")
-        if code and #epoch <= 10 and #age <= 4
-            and (hash:match("^%x%x%x%x$") or hash:match("^%x%x%x%x%+%x%x%x%x$")) then
-            local path = code:match("^%d+$") and ("path-" .. code) or code
-            if bits[path] and ns.Paths[path] and not seenPaths[path] then
-                local epochMs, seenAt = tonumber(epoch) * 1000.0, now - tonumber(age)
-                if ns.Ledger.ValidReport(path, epochMs, seenAt, now) then
-                    seenPaths[path] = true
-                    if now - seenAt < ns.Ledger.FRESH then
-                        if channel == "GUILD" then suppressReply(path, epochMs) end
-                        if channel == "YELL" then
-                            publicQuietUntil = now + 60
-                            overheard(path, epochMs, sender, ttl)
-                        end
-                    end
-                    local changed, fresh = ns.Ledger.Receive(path, epochMs, seenAt, sender, channel, hash:lower())
-                    if changed then accepted = true end
-                    if fresh then relay(path, channel, ttl, now) end
-                end
-            end
-        end
+        if n > 6 then reject(channel, "format"); break end
+        if receiveTiming(item, channel, sender, ttl, now, seenPaths) then accepted = true end
     end
+    if n == 0 then return reject(channel, "format") end
     return accepted
 end
 
 -- Battle.net game data arrives with a numeric sender ID.
 function Sync.ReceiveFriend(p, wire, senderID)
-    if not validFriendID(senderID) then return false end
+    if not validFriendID(senderID) then
+        if Sync.Enabled() and readable(p) and p == prefix then return reject("BNET", "restricted") end
+        return false
+    end
     return Sync.Receive(p, wire, "BNET", "bnet:" .. string.format("%.0f", senderID))
 end

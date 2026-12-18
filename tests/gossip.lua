@@ -31,6 +31,7 @@ local function advance(seconds)
     end
 end
 C_ChatInfo = {
+    IsSendableAddonMessageType = function(channel) return channel == "YELL" end,
     RegisterAddonMessagePrefix = function() return 0 end,
     SendAddonMessage = function(p, text, channel)
         outbox[#outbox + 1] = { p, text, channel, me .. "-Realm" }

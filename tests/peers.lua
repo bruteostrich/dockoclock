@@ -9,6 +9,7 @@ function UnitFactionGroup() return "Alliance" end
 function UnitPosition() return x, y, 0, 0 end
 function IsInGuild() return true end
 C_ChatInfo = {
+    IsSendableAddonMessageType = function(channel) return channel == "YELL" end,
     RegisterAddonMessagePrefix = function() return 0 end,
     SendAddonMessage = function(prefix, packet, channel)
         assert(prefix == "VYF1")
