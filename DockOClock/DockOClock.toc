@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Dock O’Clock
-## Notes: Learn and share boat, zeppelin and Skycutter departures on split-flap boards at the pier and on the minimap.
+## Notes: Track boats, zeppelins and Skycutters at the dock and on the world map. Click the minimap watch for departures and arrivals.
 ## Author: bruteostrich
-## Version: 0.4.8
+## Version: 0.5.0
 ## OptionalDeps: VoyagerForever, NauticusClassicResurrected, OneForAll, QuestieDB
 ## SavedVariables: DockOClockSightings, DockOClockNauticus
 ## SavedVariablesPerCharacter: DockOClockDB

@@ -1,12 +1,12 @@
-# Dock O’Clock 0.4.8
+# Dock O’Clock 0.5.0
 
-Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. Click the minimap watch to see departures and arrivals across the world.
+Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. Open the world map to check a port or click the minimap watch to see all departures and arrivals.
 
 ## Install
 
 **Dock O’Clock works on its own.** It targets Forever 1.60.1, interface 16001.
 
-1. Extract `DockOClock.zip` into `World of Warcraft\_forever_\Interface\AddOns\`. Check for `AddOns\DockOClock\DockOClock.toc`.
+1. Extract the Dock O’Clock ZIP into `World of Warcraft\_forever_\Interface\AddOns\`. Check for `AddOns\DockOClock\DockOClock.toc`.
 2. Start the game and enable Dock O’Clock in the AddOns list. For an update, try `/reload`. If the client misses new addon files, fully exit WoW and reopen it.
 
 ## Station board
@@ -92,7 +92,9 @@ Type `/doclock sync` after a ride to check your local route count. Target the at
 
 ## Sharing
 
-**Standalone sharing is on by default.** Dock O’Clock exchanges sightings with other Dock O’Clock and [Voyager: Forever 1.0.3](https://www.curseforge.com/wow/addons/voyager-forever) users through guild, party, raid, instance group and nearby channels. It also sends your rides and requests to up to eight Battle.net friends online in WoW. These messages do not appear in chat. Type `/doclock sync off` to disable standalone sharing and keep learning from your own rides.
+**Standalone sharing is on by default.** Dock O’Clock exchanges sightings with other Dock O’Clock and [Voyager: Forever 1.0.3](https://www.curseforge.com/wow/addons/voyager-forever) users through guild, party, raid and instance group channels. It also sends your rides and requests to up to eight Battle.net friends online in WoW. These messages do not appear in chat. Type `/doclock sync off` to disable standalone sharing and keep learning from your own rides.
+
+Nearby sends stay off on Forever 1.60.1. Dock O’Clock enables them automatically when the client [reports support for addon messages over YELL](https://warcraft.wiki.gg/wiki/Patch_1.60.2/API_changes). If the game still rejects the chat type, nearby sends stop until the next login or UI reload. Other channels keep working.
 
 When you log in or reach a pier without timing, Dock O’Clock asks for every route missing a fresh, confirmed time. **Both addons exchange new rides over Battle.net.** Dock O’Clock can also answer requests from friends and groups. [Voyager 1.0.3 answers requests](https://github.com/realHachiDog/Voyager-Forever/blob/5e89f60672f9faf30d05f286323771cb73831556/Core/GossipEngine.lua#L552-L591) through guild and nearby channels only.
 
@@ -103,6 +105,18 @@ Messages carry a route code, cycle offset, age and a short origin hash. Battle.n
 In standalone mode, your own ride takes priority for **10 minutes** over guild members and Battle.net friends, and **45 minutes** over other players. After each window, a newer confirmed report can correct the countdown. A public or group correction needs two different senders with independent origins whose times agree within five seconds. A single report can provide an estimate for a route that lacks a confirmed time. It cannot replace a confirmed countdown.
 
 If a compatible Voyager is also enabled on your character, Dock O’Clock uses Voyager’s API for timing and leaves observation and sharing to Voyager. This prevents duplicate broadcasts. Use Voyager’s sharing settings in that case. Dock O’Clock saves the cycle offsets available through Voyager’s `GetRouteState` so its board can keep counting if Voyager drops the sighting. These imported times stay out of standalone broadcasts.
+
+### Checking player sharing
+
+Type `/doclock sync stats` to see this character’s saved sharing totals. You can leave OneForAll enabled. The report is passive and sends no test messages.
+
+- **YELL unavailable** means Dock O’Clock is skipping nearby sends. Skips leave the failure count unchanged. **YELL enabled** means the client reports support. Earlier errors remain in the saved totals.
+- **Sent to WoW** counts requests and reports submitted to the game. Delivery to another player is unconfirmed.
+- **Received** separates players asking for times from reports containing times. **Accepted player timings** counts individual clock updates. A report can update several routes. The last accepted update shows the route, channel, age and whether it was confirmed or tentative.
+- **Skipped or failed** explains why some data did not change the clock or a send failed. A duplicate report is normal. **Delayed replies** can happen when two players ask at once. Dock O’Clock combines pending replies and checks their age again when the channel is ready.
+- **Last failed request** or **last failed report** shows each channel’s most recent API failure, its age and the WoW build. When the game returns a numeric code, the report includes it and looks up its name in the client. For example, [code 4 (`InvalidChatType`)](https://wowaddons.gg/forever-api/ChatConstants) on `YELL` means the client rejected the nearby chat type. Other channels can still work. Earlier saves with only a failure count have no code to recover.
+
+These totals cover Dock O’Clock’s own exchanges with Dock O’Clock and Voyager players. When Voyager manages sharing on your character, the totals pause. OneForAll and Nauticus estimates stay separate. The report saves no names, account IDs or message text. Use `/doclock sync reset` to clear saved diagnostics without changing routes or sharing preferences.
 
 ### Nauticus Classic Resurrected
 
@@ -171,41 +185,6 @@ Use `/doclock unbind west` to clear the west binding and leave separately placed
 
 **Updating from 0.4.3** preserves signs with an individual ID. Old default signs lacked that ID, so the addon removes them once and reports how many to place again. Use `/doclock unsign` with the sign number to remove one.
 
-## Experimental sign at a location
-
-**Slash commands only.** One optional sign per character. It starts off. Its face stays aligned with the pier, narrows as you move to one side and reads correctly from either side. It has no thickness or physical post. The location is private to this character and stays separate from NPC signs.
-
-1. On flat ground outdoors, stand on a recognizable spot such as a plank seam. Face the direction you want to look when reading the sign. Use `/doclock world set ratchet`. No NPC or target is needed. A new placement replaces this character’s previous world sign.
-2. With QuestieDB enabled, keep at least three nearby stationary NPC nameplates in view, preferably spread across the screen. Back up 8–12 yards and use `/doclock world debug`. **Live QuestieDB trio** lists the three NPC IDs used to estimate camera angles. You can skip `aim` while this is active.
-3. Leave your character facing the same way, orbit the camera, then tilt up and down. Look for changing yaw and tilt in `/doclock world debug`. The sign stays at the spot you marked.
-
-**Already have a sign?** Use `/doclock world auto`. The optional QuestieDB addon supplies spawn coordinates within 65 yards of the board. Dock O’Clock checks visible NPCs for movement, recorded patrols and ambiguous spawns. It compares three plate centers with their mapped positions on each frame. A count such as **2/3 usable plates** means it is still looking. The estimate can drift if the game shifts or stacks plates, the terrain slopes or the spawn coordinates are inaccurate.
-
-**With fewer than three usable plates** the addon can still follow one mapped dock attendant (**live dock plate**). To calibrate manually after placing a sign, back straight up without rotating or tilting the camera. Point the cursor at the **original spot on the ground** and submit `/doclock world aim`. For an existing sign, aim twice at the same mark within two minutes, strafing about five yards between views. Keeping the same stationary NPC visible in both views can give you a **live learned plate**.
-
-Dock O’Clock leaves navigation and nameplate settings alone. With no usable reference, automatic mode uses character heading and holds the most recent tilt, starting with your saved calibration. You can aim again after a camera change. Loading screens, reloads, new placements and `world off` clear temporary references. The saved calibration and location survive a reload.
-
-| Command | Effect |
-| --- | --- |
-| `/doclock world set` | Place the closest active departure here. Add a name or number from `/doclock stops` to choose one anywhere. |
-| `/doclock world auto` or `/doclock world fixed` | Use available nameplates to estimate camera angles automatically, or use character heading and the saved tilt. |
-| `/doclock world aim` | Calibrate against the saved ground spot from at least four yards away and resume automatic tracking. |
-| `/doclock world debug` | Show position, heading, zoom, field of view, sign location, visibility, camera estimates and the active NPCs or tracking fallback. |
-| `/doclock world turn 45` | Rotate the sign by 45 degrees around its vertical axis. Negative angles work too. |
-| `/doclock world height 2.1` or `/doclock world width 4.6` | Set the bottom edge above the marked ground (−2 to 15 yards) or face width (0.5 to 20 yards). |
-| `/doclock world pitch 15` or `/doclock world yaw 0` | Set downward tilt (−80 to 80 degrees) or heading offset (−180 to 180 degrees). Both switch back to character tracking. |
-| `/doclock world pivot 1.65` | Set the estimated height the camera pivots around (0 to 6 yards). Recalibrate afterward. |
-| `/doclock world fov auto` or `/doclock world fov 90` | Estimate field of view from the game viewport and client lens setting or specify a horizontal angle (20 to 150 degrees). This leaves client settings untouched. |
-| `/doclock world ref` or `/doclock world ref off` | Choose a specific stationary NPC as a camera reference or release it. |
-| `/doclock world off` or `/doclock world on` | Hide or resume the saved sign. |
-| `/doclock world clear` | Remove the location and calibration. `/doclock signs clear` affects NPC signs only. |
-
-**Optional manual reference.** Stand at a stationary NPC’s feet, target it with its nameplate visible and type `/doclock world ref`. Step back a few yards and orbit the camera with the NPC in front of you. An optional height in yards, such as `/doclock world ref 2.4`, replaces the default estimate of 2.2 yards to the plate center. In this manual mode the sign hides if that particular spawn’s plate disappears or its coordinates are blocked. Use `/doclock world auto` to release the manual reference and resume automatic tracking.
-
-**Field of view.** Automatic mode uses [Polestar’s Forever camera measurements](https://polestar.guide/docs/contributors/architecture/nav) to approximate the client setting as the diagonal angle of a 16:9 viewport. At the same height, wider displays show more of the scene on either side. The horizontal angle in `world debug` can therefore differ from the client setting. Recalibrate after changing the field of view or pivot height.
-
-**Limits.** This is a perspective overlay. It can show through scenery. Character facing only approximates camera heading, and WoW may return zero for altitude. Slopes, camera collisions, shoulder offsets and shifted nameplates can cause drift. The sign hides beyond 65 horizontal yards, on other world maps, behind the camera or when almost edge-on. It uses the local departure when available and the saved timetable elsewhere. Without a timing it shows **NO TIMING**.
-
 ## Commands
 
 | Command | What it does |
@@ -216,7 +195,6 @@ Dock O’Clock leaves navigation and nameplate settings alone. With no usable re
 | `/doclock map 85` | Set map boards to 85% without changing their visibility. Accepts 50–150. |
 | `/doclock factions on` or `/doclock factions off` | Include or hide opposing-faction routes on the screen, NPC and map boards. |
 | `/doclock dockmasters on` or `/doclock dockmasters off` | Show or hide overhead NPC boards. |
-| `/doclock world` | Show commands for the [experimental sign at a location](#experimental-sign-at-a-location). |
 | `/doclock sign <stop> [all]` | Show the stop over the target. Add `all` for every NPC with the same creature ID. See [Signs over any NPC](#signs-over-any-npc). |
 | `/doclock signs` or `/doclock signs clear` | List your signs, or remove them all. |
 | `/doclock unsign 2` or `/doclock unsign` | Remove sign 2, or every sign on the target. |
@@ -238,6 +216,8 @@ Dock O’Clock leaves navigation and nameplate settings alone. With no usable re
 | `/doclock test` | Print a sample countdown in chat. Repeat to cycle through five previews. The sixth call resets the sequence. |
 | `/doclock debug` | Show the targeted creature’s ID, map, route, side, timing source and age, plate status and settings. Shows the board sizing mode and estimated camera depth when available, plus the sound level and distance from your character. |
 | `/doclock sync` | Show who manages sharing and how many routes use Nauticus or OneForAll estimates. In standalone mode, show local and shared route counts plus messages sent and received this session, including requests. |
+| `/doclock sync stats` | Show saved sharing activity by channel, accepted player timings and reasons for skipped data or failed sends. |
+| `/doclock sync reset` | Clear only the saved sharing totals for this character. |
 | `/doclock sync off` or `/doclock sync on` | Stop or resume standalone sharing and Nauticus imports. Local ride detection and saved countdowns continue. |
 | `/doclock offset 26` | Move labels above the plate by 26 UI units. Range 0–100, default 18. |
 
@@ -284,6 +264,8 @@ The zeppelin pairings agree with [Blizzard's Classic route guide](https://worldo
 ## Development
 
 To check all 25 stops against OneForAll 6.17.0, set `ONEFORALL_SOURCE` to the OneForAll addon directory containing `MapLandmarks.lua` and `Data/TransportTimes.lua` before running the tests.
+
+To check NPC placement against QuestieDB Forever, set `QUESTIEDB_SOURCE` to the installed `QuestieDB` addon directory.
 
 To include the Nauticus interoperability test, set `NAUTICUS_SOURCE` to the folder containing [NautComms.lua from 1.5.5](https://github.com/sam-k-taylor/NauticusClassicResurrected/blob/ddef085262519647e8a407fc217c9258c743dcc1/NautComms.lua). The suite runs its encoder against simulated addon and channel receivers.
 
