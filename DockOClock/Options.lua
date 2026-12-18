@@ -27,8 +27,7 @@ end
 
 function Options.Change(cmd, arg)
     local setting = visibilityKeys[cmd]
-    if setting then
-        if arg ~= "on" and arg ~= "off" then return false end
+    if setting and (arg == "on" or arg == "off") then
         local enabled = arg == "on"
         if db[setting] ~= enabled then
             db[setting] = enabled
@@ -37,7 +36,7 @@ function Options.Change(cmd, arg)
         end
         return true
     end
-    if cmd == "station" or cmd == "billboard" then
+    if cmd == "station" or cmd == "billboard" or cmd == "screen" then
         local key, value
         if cmd == "billboard" and (arg == "world" or arg == "screen") then
             key, value = "billboardScreen", arg == "screen"
@@ -146,10 +145,20 @@ local function build(panel)
         return control
     end
     local function slider(name, key, caption, y, minimum, maximum, step, lowText, highText)
-        text(y - 22, caption, "GameFontNormal")
         local control = CreateFrame("Slider", name, panel, "UISliderTemplate")
         control:SetOrientation("HORIZONTAL")
-        control:SetPoint("TOPLEFT", 22, -y)
+        -- Place size labels beside the tracks to fit all three above sound.
+        if key == "volume" then
+            text(y - 22, caption, "GameFontNormal")
+            control:SetPoint("TOPLEFT", 22, -y)
+        else
+            control:SetPoint("TOPLEFT", 190, -y)
+            local label = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+            label:SetSize(158, 20)
+            label:SetPoint("RIGHT", control, "LEFT", -12, 0)
+            label:SetJustifyH("LEFT")
+            label:SetText(caption)
+        end
         control:SetPoint("TOPRIGHT", -86, -y)
         control:SetHeight(18)
         control:SetMinMaxValues(minimum, maximum)
@@ -180,9 +189,11 @@ local function build(panel)
         "Show nearby boats, zeppelins and Skycutters even when no dockmaster is visible. Use /doclock screen on or off.")
     local factions = checkbox("factions", 444, 40, "All factions",
         "Include nearby transports from the opposing faction. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
-    local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 96,
+    local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 76,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Small board size", 170,
+    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Overhead board size", 115,
+        MIN_SIZE, MAX_SIZE, SIZE_STEP)
+    local screenSize = slider("DockOClockScreenScaleSlider", "screen", "Screen board size", 154,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
     local master = checkbox("sound", 16, 220, "Play board sounds")
     local tick = checkbox("tick", 16, 250, "Play countdown ticks")
@@ -299,6 +310,7 @@ local function build(panel)
         five:SetEnabled(audible and db.tick)
         station(db.stationScale)
         billboard(db.billboardScale)
+        screenSize(db.screenScale)
         volume(db.volume)
         rollTest:SetEnabled(audible)
         tickTest:SetEnabled(audible and db.tick)
@@ -337,6 +349,8 @@ function Options.Init(settings, onSizeChanged, onVisibilityChanged)
     for _, key in pairs(visibilityKeys) do db[key] = db[key] ~= false end
     db.stationScale = sizePercent(db.stationScale) or 100
     db.billboardScale = sizePercent(db.billboardScale) or 100
+    -- Older characters used billboardScale for both displays.
+    db.screenScale = sizePercent(db.screenScale) or db.billboardScale
     db.billboardScreen = db.billboardScreen == true
     if db.sound == "off" then db.tick = db.tick ~= false
     else db.tick = db.sound ~= "board" end

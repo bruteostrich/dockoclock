@@ -33,7 +33,7 @@ The screen board works even at piers without a mapped attendant. At shared docks
 
 Approach the shipmaster until the game makes the nameplate available. A name-only ElvUI plate works even with the health bar hidden. The billboard follows the visible name or the base plate. WoW and your nameplate addon control how far away the plate appears. Dock O’Clock leaves those settings alone.
 
-Dockmaster boards, Auberdine Sentinel boards and individual signs with a saved location face you and shrink as you back away or zoom out. They use the NPC’s location and the camera zoom, field of view and nameplate position to estimate their size. No calibration or map pin is needed. Every row above the same NPC scales together. The addon caps the size at very close range and uses the saved screen percentage if it cannot measure the view or locate the NPC.
+Dockmaster boards, Auberdine Sentinel boards and individual signs with a saved location face you and shrink as you back away or zoom out. They use the NPC’s location and the camera zoom, field of view and nameplate position to estimate their size. No calibration or map pin is needed. Every row above the same NPC scales together. The addon caps the size at very close range and uses the saved overhead percentage if it cannot measure the view or locate the NPC.
 
 If a billboard is missing, target the shipmaster and type `/doclock debug`. In Booty Bay look for NPC 9559, side a and an attached nameplate. If you see **no target plate**, move closer. A floating world name on its own gives the addon no frame to follow.
 
@@ -50,8 +50,8 @@ Type `/doclock settings` or go to **Settings → AddOns → Dock O’Clock**. Ch
 - **Dockmaster boards** controls overhead boards, including custom NPC signs. Turning it off keeps your saved signs.
 - **Screen board** controls the top row. Both displays start enabled. You can turn either or both off and still collect timings and use the station board.
 - **All factions** starts on. At Grom’gol, for example, Alliance characters see both **Orgrimmar** and **Undercity**. Uncheck it to limit the screen and NPC boards to friendly and neutral routes. The station board has its own filters.
-- **Station board size** and **Small board size** adjust independently from 50% to 150% in 5% steps. Both start at 100%. Small board size applies to the screen row and the overhead boards.
-- At 100%, each dockmaster board is about 4.6 yards wide. Try `/doclock billboard 75` for 3.45 yards. Use `/doclock billboard screen` to keep the old screen size or `/doclock billboard world` to restore distance scaling. Both modes use the same percentage and are saved per character.
+- **Station board size**, **Overhead board size** and **Screen board size** adjust independently from 50% to 150% in 5% steps. All start at 100% on a new character. When upgrading, both overhead and screen boards keep your old small board size until you change them.
+- At 100%, each dockmaster board is about 4.6 yards wide. Try `/doclock billboard 75` for 3.45 yards. Use `/doclock billboard screen` for a fixed overhead size or `/doclock billboard world` to restore distance scaling. Both modes use the overhead percentage.
 - **Play board sounds** mutes or restores all sounds while keeping the other selections.
 - **Play countdown ticks** controls the countdown click. Uncheck it to keep just opening and status rolls.
 - **Only tick on 5 and 0** clicks when the displayed seconds end in 5 or 0, including the change to a new minute. The station board follows the first running countdown, skipping vessels marked **ARRIVED**. The digits still flip every second. The default is one click per second.
@@ -210,7 +210,7 @@ Dock O’Clock leaves navigation and nameplate settings alone. With no usable re
 | `/doclock replay` | Replay the opening on visible boards using current timing data. |
 | `/doclock demo` | Run the labeled sample on visible boards, even when no timing is available. |
 | `/doclock settings` | Open the visibility, size, sound and sign settings. |
-| `/doclock station 85` or `/doclock billboard 115` | Set the station or small board size by percentage. Both accept 50–150. |
+| `/doclock station 85`, `/doclock billboard 115` or `/doclock screen 95` | Set the station, overhead or screen board size by percentage. All accept 50–150. |
 | `/doclock billboard world` or `/doclock billboard screen` | Scale dockmaster boards with distance (default) or use a fixed screen size. |
 | `/doclock sound` | Check sound, tick and volume settings. |
 | `/doclock sound on` or `/doclock sound off` | Enable or mute board sounds while keeping your tick and volume preferences. |

@@ -250,6 +250,7 @@ C_ChatInfo = {
 -- Exercise plate-only operation for the following animation, audio and
 -- sign tests. Both defaults and the transitions are tested below.
 assert(DockOClockDB.showDockmasters and DockOClockDB.showDockBoard)
+assert(DockOClockDB.screenScale == 100 and DockOClockDB.billboardScale == 100)
 command("screen off")
 DockOClockDB.fallback = true
 command = login(nil)
@@ -1400,19 +1401,22 @@ do
             end
         end
     end
-    DockOClockDB, DockOClockSightings = {sync = false, tick = false}, {}
+    -- Upgrade an existing character whose single size setting applied to both boards.
+    DockOClockDB, DockOClockSightings = {sync = false, tick = false, billboardScale = 90}, {}
     played, stopped, plates, guids = {}, {}, {}, {}
     function UnitFactionGroup() return "Alliance" end
     x, y, map = -8625.16, 1241.52, 0 -- city side of Idrieth, over 100 yd from the ship
     command = login(nil)
     local screen, overhead = copies("Auberdine")
     assert(screen and not overhead and screen.countdown == "Waiting for timing")
-    assert(screen.x == 0 and screen.scale == 1 and screen.onUpdate and #played == 1)
+    assert(DockOClockDB.screenScale == 90 and DockOClockDB.billboardScale == 90)
+    assert(screen.x == 0 and screen.scale == .9 and screen.onUpdate and #played == 1)
     for i = 1, 4 do tick(1) end
     local idrieth = attach(one, 276318)
     fire("NAME_PLATE_UNIT_ADDED", one)
     local same, twin = copies("Auberdine")
     assert(same == screen and twin.parent == idrieth and twin.countdown == screen.countdown)
+    assert(twin.scale == .9)
     assert(twin.onUpdate and not screen.onUpdate and #played == 1, "second opening sound")
     idrieth.behind = true
     fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED")
@@ -1421,7 +1425,13 @@ do
     fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED")
     assert(twin.shown and not twin.onUpdate and #played == 1)
     command("billboard 125")
-    assert(screen.scale == 1.25 and twin.scale == 1.25)
+    assert(screen.scale == .9 and twin.scale == 1.25)
+    command("screen 85")
+    assert(screen.scale == .85 and twin.scale == 1.25)
+    command("station 115")
+    assert(DockOClockDB.stationScale == 115 and screen.scale == .85 and twin.scale == 1.25)
+    assert(copies("Auberdine") == screen and select(2, copies("Auberdine")) == twin)
+    assert(not screen.onUpdate and not twin.onUpdate and #played == 1, "resizing replayed the opening")
     command("dockmasters off")
     assert(screen.shown and not twin.shown and not DockOClockDB.showDockmasters)
     command("demo")
@@ -1432,6 +1442,7 @@ do
     none()
     command = login(nil)
     assert(not DockOClockDB.showDockmasters and not DockOClockDB.showDockBoard)
+    assert(DockOClockDB.screenScale == 85 and DockOClockDB.billboardScale == 125 and DockOClockDB.stationScale == 115)
     none()
     command("dockmasters on")
     screen, overhead = copies("Auberdine")
@@ -1439,6 +1450,7 @@ do
     command("fallback on")
     screen, twin = copies("Auberdine")
     assert(screen and not screen.onUpdate and twin == overhead and DockOClockDB.showDockBoard)
+    assert(screen.scale == .85 and twin.scale == 1.25)
     fire("PLAYER_LEAVING_WORLD")
     none()
     assert(not timer)
@@ -1580,20 +1592,21 @@ do
     tick(1)
     assert(copies("Auberdine") and not select(2, copies("Auberdine")))
 
-    -- Thamarian's three destinations fit across a narrow viewport at the
-    -- largest preference. Resizing back restores the saved percentage.
+    -- Fit Thamarian's three screen cards without shrinking the hovering boards
+    -- or overwriting the requested screen size when the window is narrow.
     local originalWidth = UIParent.GetWidth
     function UIParent:GetWidth() return 720 end
     x, y, map = 6494.53, 801.78, 1
     plates, guids = {}, {}
     local hub = attach(one, 12656)
     command = login(nil)
-    command("billboard 150")
+    command("screen 150")
+    command("billboard 75")
     local priorRight = -360
     for _, destination in ipairs({southPier, northPier, west}) do
         local card, npc = copies(destination)
         assert(card and npc.parent == hub and npc.displayClock == card.displayClock)
-        assert(card.scale < 1 and npc.scale == 1.5 and DockOClockDB.billboardScale == 150)
+        assert(card.scale < 1 and npc.scale == .75 and DockOClockDB.screenScale == 150)
         assert((card.x - card.width/2) * card.scale > priorRight)
         priorRight = (card.x + card.width/2) * card.scale
     end
@@ -1601,7 +1614,10 @@ do
     UIParent.GetWidth = originalWidth
     tick(1)
     assert(copies(west).scale == 1.5 and copies(west).clears == 0)
+    assert(select(2, copies(west)).scale == .75)
     command("billboard 100")
+    assert(copies(west).scale == 1.5)
+    command("screen 100")
 
     -- Voyager supplies two simultaneous departures on a shared tower.
     -- Reordering and removing rows must leave the surviving flaps alone.

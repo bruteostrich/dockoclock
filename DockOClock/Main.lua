@@ -42,7 +42,7 @@ local function render()
     local mine = not settings.showAllFactions and ns.Routes.PlayerFaction()
     screenStops = settings.showDockBoard and visible(screenArea, mine) or empty
     overheadStops = settings.showDockmasters and visible(view(), mine) or empty
-    ns.Display.RenderDock(screenStops, settings.billboardScale, previousPlates)
+    ns.Display.RenderDock(screenStops, settings.screenScale, previousPlates)
     renderPlates()
 end
 
@@ -341,7 +341,7 @@ end
 SLASH_DOCKOCLOCK1 = "/doclock"
 SlashCmdList.DOCKOCLOCK = function(input)
     local cmd, arg = input:lower():match("^%s*(%S*)%s*(.-)%s*$")
-    local offset = tonumber(arg)
+    local number = tonumber(arg)
     if cmd == "test" then
         message(ns.Display.Test())
     elseif cmd == "replay" or cmd == "demo" then
@@ -377,25 +377,26 @@ SlashCmdList.DOCKOCLOCK = function(input)
         message("Stops for /doclock sign: " .. table.concat(parts, " · "))
     elseif cmd == "settings" then
         if not ns.Options.Open() then
-            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/factions on/off, station or billboard 50–150.")
+            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/factions on/off, station/billboard/screen 50–150.")
         end
-    elseif cmd == "screen" or cmd == "dockmasters" or cmd == "factions" or cmd == "fallback" then
+    elseif (cmd == "screen" and not number) or cmd == "dockmasters" or cmd == "factions" or cmd == "fallback" then
         local key = cmd == "fallback" and "screen" or cmd
-        local changed = ns.Options.Change(key, arg)
+        local changed = (arg == "on" or arg == "off") and ns.Options.Change(key, arg)
         local status = "Screen board " .. (settings.showDockBoard and "on" or "off")
             .. " · dockmaster boards " .. (settings.showDockmasters and "on" or "off")
             .. " · all factions " .. (settings.showAllFactions and "on" or "off")
         if not changed then status = status .. " · /doclock " .. key .. " on/off" end
         message(status)
-    elseif cmd == "station" or cmd == "billboard" then
+    elseif cmd == "station" or cmd == "billboard" or cmd == "screen" then
         local changed = ns.Options.Change(cmd, arg)
-        local status = string.format("Station board %d%% · small boards %d%%", settings.stationScale, settings.billboardScale)
+        local status = string.format("Station board %d%% · overhead boards %d%% · screen boards %d%%",
+            settings.stationScale, settings.billboardScale, settings.screenScale)
         if cmd == "billboard" then
-            status = status .. (settings.billboardScreen and " · fixed screen size" or
-                string.format(" · dock boards %.2f yd wide", ns.WorldCamera.BOARD_YARDS*settings.billboardScale/100))
+            status = status .. (settings.billboardScreen and " · overhead boards use fixed screen size" or
+                string.format(" · overhead boards %.2f yd wide", ns.WorldCamera.BOARD_YARDS*settings.billboardScale/100))
             if not changed then status = status .. " · /doclock billboard 50–150, world or screen" end
         elseif not changed then
-            status = status .. " · /doclock station 50–150"
+            status = status .. " · /doclock " .. cmd .. " 50–150"
         end
         message(status)
     elseif cmd == "sound" or cmd == "tick" or cmd == "volume" then
@@ -415,11 +416,11 @@ SlashCmdList.DOCKOCLOCK = function(input)
             configureSync()
         end
         message(sharingReport())
-    elseif cmd == "offset" and offset and offset >= 0 and offset <= 100 then
-        settings.offset = math.floor(offset)
+    elseif cmd == "offset" and number and number >= 0 and number <= 100 then
+        settings.offset = math.floor(number)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, dockmasters on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
+        message("/doclock board, screen on/off, dockmasters on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
     end
 end

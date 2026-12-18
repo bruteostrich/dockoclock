@@ -4,6 +4,7 @@
 
 ## Checks run
 
+- All 34 suites passed after splitting the overhead and screen size controls. Simulated an upgrade from 90%, changes to all three sliders, a narrow window and reload.
 - All 34 suites passed with the two Undercity screen countdowns. Checked entry at 160 yards and exit beyond 175 yards for Orgrimmar and Grom’gol. Simulated independent platform distances, normal overhead ranges, the faction toggle, unchanged return trips and Voyager 1.0.3 with both Horde and Alliance characters.
 - All 34 suites passed with the Southshore-to-Auberdine screen countdown at 115 yards on approach and 130 yards on departure. Simulated approaching from town beside Raul Sweete and from the ship side, including Voyager 1.0.3 measuring the pier about 40 yards beyond Raul. Checked his normal overhead range and both existing Menethil screen ranges.
 - All 34 suites passed with the Southshore screen range at Menethil Harbor. Checked entry at 185 yards, exit beyond 200 yards, suppression during a ride, overhead boards and automatic sign selection. At the Theramore boarding point, Don Pompa is 184.87 yards away while Voyager reports 196 yards to his ship. Both standalone and Voyager simulations showed both countdowns on screen and kept the normal overhead range.
@@ -103,7 +104,7 @@ Leave the station open during a crossing with a loading screen. Check the return
 
 Left-click the minimap watch. Check the known departures, move the panel and close it with Escape. Verify right-click opens size and sound settings and the watch can move around the minimap. Check that `/doclock tick 5` clicks at displayed seconds ending in 5 and 0. On the large board, follow the first countdown.
 
-Compare Arcanist Laurain and the High Order Dockmaster with the actual Skycutter. Check the standalone English arrival announcement and a separate ride. Enable **Show untimed routes** and check that the two stops move into the countdown list. Compare both size sliders and check scaling in ElvUI.
+Compare Arcanist Laurain and the High Order Dockmaster with the actual Skycutter. Check the standalone English arrival announcement and a separate ride. Enable **Show untimed routes** and check that the two stops move into the countdown list. Compare all three size sliders and check scaling in ElvUI.
 
 Target a different Auberdine Sentinel for each of `/doclock bind north`, `/doclock bind west` and `/doclock bind south`. Verify that the neighboring guards stay blank and that Thamarian’s stack stays intact. Test a reload, camera turn and `/doclock unbind west`. At Southshore, check Raul’s Auberdine countdown against the actual vessel.
 

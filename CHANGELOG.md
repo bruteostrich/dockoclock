@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Screen board size** and **Overhead board size** now adjust independently. Both keep your previous small board size when you upgrade.
 - Both Undercity zeppelin countdowns now appear on screen within 160 yards of their respective platforms and stay visible through 175 yards.
 - In Southshore the Auberdine screen countdown opens within 115 yards of Raul Sweete or the pier and stays visible through 130 yards.
 - At Menethil Harbor the Southshore screen countdown now opens within 185 yards of Don Pompa or the boarding point and stays visible through 200 yards.

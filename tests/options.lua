@@ -87,7 +87,7 @@ end
 options.Init(db, onResize, onVisibility)
 assert(db.showDockBoard and db.showDockmasters and db.showAllFactions and #visibility == 0)
 assert(db.sound == "board" and not db.tick and db.volume == 100 and db.tickEvery == 1)
-assert(db.stationScale == 100 and db.billboardScale == 100 and resized == 0)
+assert(db.stationScale == 100 and db.billboardScale == 100 and db.screenScale == 100 and resized == 0)
 assert(options.Change("station", "124") and db.stationScale == 125 and resized == 1)
 assert(not options.Change("station", "151") and not options.Change("billboard", "49"))
 assert(not options.Change("station", "bad") and not options.Change("billboard", 0/0))
@@ -111,11 +111,13 @@ assert(not options.Open() and not panel)
 combat = false
 assert(options.Open() and opened and panel.shown and #sounds == 0)
 local dockmasters, screen, factions, master, tick, five = table.unpack(widgets.CheckButton)
-local station, billboard, slider = widgets.Slider[1], widgets.Slider[2], widgets.Slider[3]
+local station, billboard, screenSize, slider = table.unpack(widgets.Slider)
 assert(#widgets.CheckButton == 6 and dockmasters.checked and screen.checked and factions.checked)
 assert(dockmasters.top == screen.top and dockmasters.left + dockmasters.hitWidth < screen.left)
 assert(screen.top == factions.top and screen.left + screen.hitWidth < factions.left)
-assert(factions.left + factions.hitWidth <= 644 and factions.top + factions.h < station.top - 22)
+assert(factions.left + factions.hitWidth <= 644 and factions.top + factions.h < station.top)
+assert(station.top + station.h + 16 < billboard.top and billboard.top + billboard.h + 16 < screenSize.top)
+assert(screenSize.top + screenSize.h + 16 < master.top)
 
 -- Each switch applies immediately to its own board and survives a reload.
 dockmasters:Click()
@@ -148,14 +150,16 @@ assert(options.Change("factions", "on") and factions.checked and db.showAllFacti
 assert(#visibility == 8 and visibility[8].key == "showAllFactions" and visibility[8].enabled)
 assert(db.boardFriendly == false and db.boardNeutral and db.boardHostile)
 assert(db.sound == "board" and not db.billboardScreen and #sounds == 0)
-assert(#widgets.Slider == 3 and slider.low == 0 and slider.high == 100 and slider.step == 10)
-for _, size in ipairs({station, billboard}) do
+assert(#widgets.Slider == 4 and slider.low == 0 and slider.high == 100 and slider.step == 10)
+for _, size in ipairs({station, billboard, screenSize}) do
+    assert(size.left == station.left)
     assert(size.low == 50 and size.high == 150 and size.step == 5)
 end
 assert(station.value == 125 and station.readout.text == "125%" and billboard.value == 100)
 assert(resized == 1)
 billboard:SetValue(80)
 assert(db.billboardScale == 80 and billboard.readout.text == "80%" and db.stationScale == 125)
+assert(db.screenScale == 100 and screenSize.value == 100 and screenSize.readout.text == "100%")
 assert(options.Change("billboard", "81") and resized == 2 and billboard.value == 80)
 station:SetValue(150)
 assert(resized == 3 and db.stationScale == 150 and db.billboardScale == 80 and #sounds == 0)
@@ -210,7 +214,7 @@ assert(options.Change("tick", "5") and db.sound == "off" and db.tick)
 assert(five.checked and not five.enabled and db.tickEvery == 5)
 options.Init(db)
 assert(options.Open() and not master.checked and five.checked and not five.enabled)
-assert(resized == 4 and station.value == 150 and billboard.value == 50 and #widgets.Slider == 3)
+assert(resized == 4 and station.value == 150 and billboard.value == 50 and #widgets.Slider == 4)
 master:Click()
 assert(db.sound == "all" and five.enabled and tickTest.enabled)
 tick:Click()
@@ -244,6 +248,18 @@ assert(options.Change("billboard", "screen") and db.billboardScreen and db.billb
 options.Init(db, onResize)
 assert(db.billboardScreen and options.Change("billboard", "world") and not db.billboardScreen and resized == 5)
 assert(options.Change("billboard", "world") and resized == 5)
+
+-- Sizing a hidden screen row leaves it off and the other scales intact.
+assert(options.Change("screen", "off"))
+screenSize:SetValue(85)
+assert(not screen.checked and db.screenScale == 85 and screenSize.readout.text == "85%")
+assert(db.billboardScale == 110 and db.stationScale == 105 and resized == 6)
+assert(options.Change("screen", "84") and screenSize.value == 85 and resized == 6)
+assert(not options.Change("screen", "49") and not options.Change("screen", "151"))
+assert(not options.Change("screen", 0/0) and db.screenScale == 85)
+options.Init(db, onResize, onVisibility)
+assert(options.Open() and screenSize.value == 85)
+assert(options.Change("screen", "on") and screen.checked)
 
 -- The signs list pages, steps a sign's stop and removes signs.
 do
