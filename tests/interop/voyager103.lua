@@ -351,6 +351,22 @@ do
     assert(ns.Voyager.Read(both, GetTime())[key].dockOnly)
 end
 
+-- The return ferry has an overhead board at Zorbin beyond screen range.
+do
+    local key = ns.Routes.ByCreature[14637]
+    function UnitPosition() return -4378.46, 2327.37, 0, 1 end
+    env.UnitPosition = UnitPosition
+    local mainland = ns.Voyager.Read({}, GetTime())
+    local row = assert(mainland[key])
+    assert(row.side == "b" and row.destination == "Feathermoon Stronghold")
+    assert(row.dockOnly and not row.screenOnly and row.distanceYards > 115)
+    assert(row.state.routeId == "path-303" and row.state.seconds and not mainland[ns.Routes.ByCreature[3700]])
+    function UnitPosition() return -4347.8, 2444.4 - 100, 0, 1 end
+    env.UnitPosition = UnitPosition
+    local both = assert(ns.Voyager.Read(mainland, GetTime())[key])
+    assert(not both.dockOnly and not both.screenOnly and both.state.seconds)
+end
+
 -- At the north pier Voyager lists both Menethil departures. Only the
 -- Theramore screen row should reach this far from the south pier.
 vf.L.CIRCUIT_FMT = "%s via %s"

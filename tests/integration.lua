@@ -1553,6 +1553,42 @@ do
         none()
     end
 
+    -- Zorbin is about 121 yards inland. His board works on a fresh visit
+    -- while the mainland screen still follows the ferry's 100/115 yards.
+    do
+        DockOClockDB, DockOClockSightings = {sync = false}, {}
+        plates, guids = {}, {}
+        local zorbin = attach(one, 14637)
+        x, y, map = -4378.46, 2327.37, 1
+        local doclock, client = login(nil)
+        assert(client.Ledger.Observe("path-303", GetServerTime() * 1000.0 - 90127))
+        tick(1)
+        local screen, overhead = copies("Feathermoon Stronghold")
+        assert(not screen and overhead.parent == zorbin)
+        assert(overhead.countdown == "Board now · Leaves in 1:00")
+        guids.target = guids[one]
+        doclock("debug")
+        assert(messages[#messages]:find("boat-feathermoon · side b", 1, true))
+        x, y = -4347.8, 2444.4 - 101
+        tick(1)
+        assert(not copies("Feathermoon Stronghold"))
+        y = 2444.4 - 100
+        tick(1)
+        local dock, plate = copies("Feathermoon Stronghold")
+        assert(dock and plate == overhead and dock.countdown == plate.countdown)
+        y = 2444.4 - 115
+        tick(1)
+        assert(copies("Feathermoon Stronghold") == dock)
+        y = 2444.4 - 116
+        tick(1)
+        screen, plate = copies("Feathermoon Stronghold")
+        assert(not screen and plate == overhead)
+        x, y = -4197.3, 3286.6
+        tick(1)
+        assert(not select(2, copies("Feathermoon Stronghold")))
+        assert(copies("The Forgotten Coast") and not select(2, copies("The Forgotten Coast")))
+    end
+
     -- Menethil's Theramore countdown starts well before Adam's board.
     -- Simulate both nameplates staying visible throughout the walk.
     DockOClockDB, DockOClockSightings = {sync = false, tick = false}, {}

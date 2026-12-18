@@ -259,6 +259,7 @@ Offset, minimap position, signs, sound and standalone sharing preferences are sa
 | Menethil Harbor | [Adam Lind 12658](https://guide.wow4ever.se/en/npc/12658) | Theramore |
 | Theramore | [Decedra Willham 12716](https://www.foreverwiki.net/w/Decedra_Willham/) | Menethil Harbor |
 | Feathermoon Stronghold | [Jadenvis Seawatcher 3700](https://wowforever.gg/en/atlas/knowledge/npcs/jadenvis-seawatcher-n3700/) | The Forgotten Coast |
+| The Forgotten Coast | [Zorbin Fandazzle 14637](https://pullcall.com/forever/db/npc/14637-zorbin-fandazzle) | Feathermoon Stronghold |
 | Dalaran | Arcanist Laurain 256306 | Zephras Isle |
 | Zephras Isle | High Order Dockmaster 275269 | Dalaran |
 | Mulgore, Skywatcher Plateau | Brix Xizzix 262502 | Zephras Isle |
@@ -297,7 +298,7 @@ Dock O’Clock trims the recording, reduces low frequencies, balances the channe
 
 To rebuild the 42 Ogg files from the edited preview WAVs, use FFmpeg with libvorbis and run `.\scripts\GenerateSounds.ps1 -WavDirectory <folder> -OutputDirectory <new-folder>`. The source folder must contain `Frankfurt-Opening.wav` and `Frankfurt-Change.wav`. These development inputs are separate from the game installation.
 
-The opening animation and sound levels use the pier points from `Paths.lua` with adjustments for Grizzlowe, Grimble, Sadi, Idrieth Mossgrove, Raul Sweete, Thamarian, Nessa Shadowsong, Don Pompa, Adam Lind, Decedra Willham and the four Skycutter attendants in `Routes.lua`. Locations were checked against QuestieDB Forever 1.1.15 and converted using the Forever map bounds. At Feathermoon Stronghold, the addon uses [Jadenvis Seawatcher’s recorded position](https://www.wowforeverfriends.org/npcs/3700/) for his board and keeps the ferry marker at the pier. No Questie installation is required.
+The opening animation and sound levels use the pier points from `Paths.lua` with adjustments for Grizzlowe, Grimble, Sadi, Idrieth Mossgrove, Raul Sweete, Thamarian, Nessa Shadowsong, Don Pompa, Adam Lind, Decedra Willham and the four Skycutter attendants in `Routes.lua`. Locations were checked against QuestieDB Forever 1.1.15 and converted using the Forever map bounds. In Feralas, the overhead boards use [Jadenvis Seawatcher’s recorded position](https://www.wowforeverfriends.org/npcs/3700/) on the island and Zorbin Fandazzle’s on the mainland. The screen countdowns and map markers stay at their respective docks. No Questie installation is required.
 
 ## Route data credits
 

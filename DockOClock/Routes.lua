@@ -19,6 +19,7 @@ local attendants = {
     [12658] = { "boat-menethil-theramore", "a" },     -- Adam Lind, Menethil Harbor
     [12716] = { "boat-menethil-theramore", "b" },     -- Decedra Willham, Theramore
     [3700]  = { "boat-feathermoon", "a" },            -- Jadenvis Seawatcher, Feathermoon Stronghold
+    [14637] = { "boat-feathermoon", "b" },            -- Zorbin Fandazzle, The Forgotten Coast
     [256306] = { "airship-zephras-dalaran", "b" },    -- Arcanist Laurain, Dalaran
     [275269] = { "airship-zephras-dalaran", "a" },    -- High Order Dockmaster, Zephras Isle
     [275270] = { "airship-zephras-mulgore", "a" },    -- Windshapers Dockmaster, Zephras Isle
@@ -79,6 +80,7 @@ local spawns = {
     [12658]  = { map = 0, x = -3906.40,  y = -609.17, approach = true },
     [12716]  = { map = 1, x = -4003.48,  y = -4717.20, approach = true },
     [3700]   = { map = 1, x = -4316.84,  y = 3292.65, approach = true },
+    [14637]  = { map = 1, x = -4378.46,  y = 2327.37, approach = true },
     [12656]  = { map = 1, x = 6494.53,   y = 801.78, approach = true },
     [10118]  = { map = 1, x = 8694.07,   y = 950.01, approach = true },
     -- Approximate NPC positions from QuestieDB and the dock map bounds.
@@ -101,8 +103,8 @@ end
 -- Keep the normal pier radius for boarding. Also check distant attendants
 -- on the approach from town. Nessa stands about 177 yards from the ship.
 Routes.ENTER, Routes.EXIT = 100, 115
--- Early screen boards by departure stop. An attendant provides a second
--- approach point for the screen countdown alongside the pier.
+-- Screen ranges by departure stop. An attendant can provide a second
+-- approach point, or the screen can stay tied to the pier alone.
 local screenRanges = {
     [Routes.ByCreature[276316]] = { enter = 115, attendant = true }, -- Southshore to Auberdine
     [Routes.ByCreature[12657]] = { enter = Routes.ENTER * 1.85, attendant = true }, -- Menethil to Southshore
@@ -111,6 +113,7 @@ local screenRanges = {
     -- Voyager's island pier waypoint, about 13 yards inland from the ferry.
     -- Only this point controls the Feathermoon screen countdown.
     [Routes.ByCreature[3700]] = { enter = 150, point = { map = 1, x = -4209.4, y = 3290.6 } },
+    [Routes.ByCreature[14637]] = { enter = Routes.ENTER, pierOnly = true }, -- The Forgotten Coast
     [Routes.ByCreature[9566]] = { enter = 160 }, -- Undercity to Orgrimmar
     [Routes.ByCreature[3150]] = { enter = 160 }, -- Undercity to Grom'gol
     [Routes.ByCreature[9564]] = { enter = 280 }, -- Orgrimmar to Undercity
@@ -256,6 +259,8 @@ local function addNearby(active, previous, k, stop, id, side, yards, x, y, map)
             -- Voyager reports distance to the vessel. Measure from the
             -- pier independently, even while the attendant is in range.
             onScreen = map == point.map and (x - point.x)^2 + (y - point.y)^2 <= radius^2
+        elseif range.pierOnly then
+            onScreen = yards <= radius
         elseif not atDock then
             onScreen = yards <= radius or (range.attendant and inRange(k, yards, radius, true))
         end
