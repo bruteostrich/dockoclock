@@ -4,7 +4,7 @@
 
 - Jadenvis Seawatcher (3700) at Feathermoon Stronghold now shows the ferry to the Forgotten Coast. The screen countdown opens within 150 yards of the island pier end and clears beyond 165 yards.
 - Zorbin Fandazzle (14637) on the Forgotten Coast now shows the return ferry to Feathermoon Stronghold. The mainland screen countdown keeps its usual dock range.
-- Added silent split-flap departure clocks beside ports on zone and continent maps. They start enabled. Turn off **Map boards** in Settings or use `/doclock map off`.
+- Added silent split-flap departure clocks beside ports on zone and continent maps. They start enabled at 100%. Adjust **Map board size** from 50% to 150% or uncheck **Map boards** to hide them. The same controls work with `/doclock map 85` and `/doclock map off`.
 - Both zeppelin countdowns outside Orgrimmar now appear on screen within 280 yards of their platforms and stay visible through 295 yards.
 - **Screen board size** and **Overhead board size** now adjust independently. Both keep your previous small board size when you upgrade.
 - Set **Screen position** in Settings to move all nearby countdowns together. Use **Reset** to return to the top center. You can also use `/doclock anchor -120 85` and `/doclock anchor reset`.

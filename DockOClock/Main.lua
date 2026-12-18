@@ -56,7 +56,11 @@ local function visibilityChanged(key)
     render()
 end
 
-local function resize()
+local function resize(key)
+    if key == "mapScale" then
+        if inWorld and ns.MapBoards then ns.MapBoards.Refresh(settings) end
+        return
+    end
     ns.Station.SetScale(settings.stationScale)
     if inWorld then render() end
 end
@@ -387,14 +391,14 @@ SlashCmdList.DOCKOCLOCK = function(input)
         message("Stops for /doclock sign: " .. table.concat(parts, " · "))
     elseif cmd == "settings" then
         if not ns.Options.Open() then
-            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/map/factions on/off, station/billboard/screen 50–150.")
+            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/map/factions on/off, station/billboard/screen/map 50–150.")
         end
     elseif cmd == "anchor" then
         local changed = ns.Options.Change(cmd, arg)
         local status = string.format("Screen position X %d · Y %d down from top", settings.screenX, settings.screenY)
         if not changed then status = status .. " · /doclock anchor X Y or /doclock anchor reset" end
         message(status)
-    elseif (cmd == "screen" and not number) or cmd == "dockmasters" or cmd == "map" or cmd == "factions" or cmd == "fallback" then
+    elseif ((cmd == "screen" or cmd == "map") and not number) or cmd == "dockmasters" or cmd == "factions" or cmd == "fallback" then
         local key = cmd == "fallback" and "screen" or cmd
         local changed = (arg == "on" or arg == "off") and ns.Options.Change(key, arg)
         local status = "Screen board " .. (settings.showDockBoard and "on" or "off")
@@ -403,10 +407,10 @@ SlashCmdList.DOCKOCLOCK = function(input)
             .. " · all factions " .. (settings.showAllFactions and "on" or "off")
         if not changed then status = status .. " · /doclock " .. key .. " on/off" end
         message(status)
-    elseif cmd == "station" or cmd == "billboard" or cmd == "screen" then
+    elseif cmd == "station" or cmd == "billboard" or cmd == "screen" or cmd == "map" then
         local changed = ns.Options.Change(cmd, arg)
-        local status = string.format("Station board %d%% · overhead boards %d%% · screen boards %d%%",
-            settings.stationScale, settings.billboardScale, settings.screenScale)
+        local status = string.format("Station board %d%% · overhead boards %d%% · screen boards %d%% · map boards %d%%",
+            settings.stationScale, settings.billboardScale, settings.screenScale, settings.mapScale)
         if cmd == "billboard" then
             status = status .. (settings.billboardScreen and " · overhead boards use fixed screen size" or
                 string.format(" · overhead boards %.2f yd wide", ns.WorldCamera.BOARD_YARDS*settings.billboardScale/100))
@@ -437,6 +441,6 @@ SlashCmdList.DOCKOCLOCK = function(input)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
+        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
     end
 end

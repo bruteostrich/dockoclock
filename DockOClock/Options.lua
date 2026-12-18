@@ -61,7 +61,7 @@ function Options.Change(cmd, arg)
         if arg == "reset" then return setPosition(DEFAULT_X, DEFAULT_Y) end
         return setPosition(arg:match("^(%S+)%s+(%S+)$"))
     end
-    if cmd == "station" or cmd == "billboard" or cmd == "screen" then
+    if cmd == "station" or cmd == "billboard" or cmd == "screen" or cmd == "map" then
         local key, value
         if cmd == "billboard" and (arg == "world" or arg == "screen") then
             key, value = "billboardScreen", arg == "screen"
@@ -72,7 +72,7 @@ function Options.Change(cmd, arg)
         local changed = db[key] ~= value
         db[key] = value
         if refresh then refresh() end
-        if changed and layoutChanged then layoutChanged() end
+        if changed and layoutChanged then layoutChanged(key) end
         return true
     end
     local enabled = db.sound ~= "off"
@@ -172,7 +172,6 @@ local function build(panel)
     local function slider(name, key, caption, y, minimum, maximum, step, lowText, highText)
         local control = CreateFrame("Slider", name, panel, "UISliderTemplate")
         control:SetOrientation("HORIZONTAL")
-        -- Place size labels beside the tracks to fit all three above sound.
         if key == "volume" then
             text(y - 22, caption, "GameFontNormal")
             control:SetPoint("TOPLEFT", 22, -y)
@@ -191,12 +190,14 @@ local function build(panel)
         control:SetObeyStepOnDrag(true)
         local value = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         value:SetPoint("LEFT", control, "RIGHT", 16, 0)
-        local low = control:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        low:SetPoint("TOPLEFT", control, "BOTTOMLEFT", 0, -4)
-        low:SetText(lowText or minimum .. "%")
-        local high = control:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        high:SetPoint("TOPRIGHT", control, "BOTTOMRIGHT", 0, -4)
-        high:SetText(highText or maximum .. "%")
+        if lowText and highText then
+            local low = control:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+            low:SetPoint("TOPLEFT", control, "BOTTOMLEFT", 0, -4)
+            low:SetText(lowText)
+            local high = control:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+            high:SetPoint("TOPRIGHT", control, "BOTTOMRIGHT", 0, -4)
+            high:SetText(highText)
+        end
         control:SetScript("OnValueChanged", function(_, level)
             if not syncing then Options.Change(key, level) end
         end)
@@ -213,15 +214,18 @@ local function build(panel)
     local screen = checkbox("screen", 212, 40, "Screen board", 144,
         "Show nearby transports even when no dockmaster is visible. Use /doclock screen on or off. Screen position moves the whole row. Negative X moves left, positive X moves right and Y measures down from the top.")
     local map = checkbox("map", 364, 40, "Map boards", 136,
-        "Show departure countdowns beside ports on the world map. Green means boarding. A ~ marks an estimate. Use /doclock map on or off.")
+        "Show departure countdowns beside ports on the world map. Green means boarding. A ~ marks an estimate. Use /doclock map on or off. Adjust Map board size below or type /doclock map 85 for 85%.")
     local factions = checkbox("factions", 508, 40, "All factions", 136,
         "Include opposing-faction routes on dockmaster, screen and map boards. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
-    local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 76,
+    -- The four size tracks share one pair of range labels below the last row.
+    local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 74,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Overhead board size", 115,
+    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Overhead board size", 101,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local screenSize = slider("DockOClockScreenScaleSlider", "screen", "Screen board size", 154,
+    local screenSize = slider("DockOClockScreenScaleSlider", "screen", "Screen board size", 128,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
+    local mapSize = slider("DockOClockMapScaleSlider", "map", "Map board size", 155,
+        MIN_SIZE, MAX_SIZE, SIZE_STEP, MIN_SIZE .. "%", MAX_SIZE .. "%")
     local position = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     position:SetPoint("TOPLEFT", 20, -199)
     local function field(left, caption)
@@ -375,6 +379,7 @@ local function build(panel)
         station(db.stationScale)
         billboard(db.billboardScale)
         screenSize(db.screenScale)
+        mapSize(db.mapScale)
         if resetFields then restorePosition() end
         volume(db.volume)
         rollTest:SetEnabled(audible)
@@ -416,6 +421,7 @@ function Options.Init(settings, onLayoutChanged, onVisibilityChanged)
     db.billboardScale = sizePercent(db.billboardScale) or 100
     -- Older characters used billboardScale for both displays.
     db.screenScale = sizePercent(db.screenScale) or db.billboardScale
+    db.mapScale = sizePercent(db.mapScale) or 100
     db.screenX = coordinate(db.screenX, -MAX_COORD) or DEFAULT_X
     db.screenY = coordinate(db.screenY, 0) or DEFAULT_Y
     db.billboardScreen = db.billboardScreen == true

@@ -26,7 +26,7 @@ Press **M** and open a zone, city or continent map. Each small board shows the d
 
 The clock flips silently each second. Gold means scheduled, green means boarding, `~` marks an estimate and `--:--` means there’s no timing yet. A new timing updates the board while the map is open. At shared docks, the boards keep their positions as the departure order changes.
 
-**Map boards** starts on for each character. Toggle it in `/doclock settings` or use `/doclock map off` and `/doclock map on`. Turning it off leaves the nearby and station boards alone.
+Open `/doclock settings` and use **Map board size** to resize just the map countdowns. Uncheck **Map boards** in the top row to hide them. Each character starts with map boards on at 100% and keeps the chosen size when you turn them off and back on.
 
 ## Boards near a transport
 
@@ -62,7 +62,7 @@ Type `/doclock settings` or go to **Settings → AddOns → Dock O’Clock**. Ch
 - **Screen board** controls the row of nearby countdowns. Both displays start enabled. You can turn either or both off and still collect timings and use the station board.
 - **Map boards** controls the small departure countdowns on the world map.
 - **All factions** starts on. At Grom’gol, for example, Alliance characters see both **Orgrimmar** and **Undercity**. Uncheck it to limit the screen, NPC and map boards to friendly and neutral routes. The station board has its own filters.
-- **Station board size**, **Overhead board size** and **Screen board size** adjust independently from 50% to 150% in 5% steps. All start at 100% on a new character. When upgrading, both overhead and screen boards keep your old small board size until you change them.
+- **Station board size**, **Overhead board size**, **Screen board size** and **Map board size** adjust independently from 50% to 150% in 5% steps. All start at 100% on a new character. When upgrading, both overhead and screen boards keep your old small board size until you change them.
 - **Screen position** moves the whole row at every stop. Enter whole UI units and click **Apply** or press Enter. X starts at the horizontal center, with negative values to the left and positive values to the right. Y measures down from the top. **Reset** restores X 0 and Y 52. If the row would run off the screen, it shifts to fit and returns to your saved position when there’s room.
 - At 100%, each dockmaster board is about 4.6 yards wide. Try `/doclock billboard 75` for 3.45 yards. Use `/doclock billboard screen` for a fixed overhead size or `/doclock billboard world` to restore distance scaling. Both modes use the overhead percentage.
 - **Play board sounds** mutes or restores all sounds while keeping the other selections.
@@ -213,6 +213,7 @@ Dock O’Clock leaves navigation and nameplate settings alone. With no usable re
 | `/doclock board` | Toggle the station board. |
 | `/doclock screen on` or `/doclock screen off` | Show or hide the screen board near transports. The older `/doclock fallback` command also works. |
 | `/doclock map on` or `/doclock map off` | Show or hide the world map departure boards. |
+| `/doclock map 85` | Set map boards to 85% without changing their visibility. Accepts 50–150. |
 | `/doclock factions on` or `/doclock factions off` | Include or hide opposing-faction routes on the screen, NPC and map boards. |
 | `/doclock dockmasters on` or `/doclock dockmasters off` | Show or hide overhead NPC boards. |
 | `/doclock world` | Show commands for the [experimental sign at a location](#experimental-sign-at-a-location). |

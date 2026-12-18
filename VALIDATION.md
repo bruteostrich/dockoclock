@@ -1,9 +1,10 @@
 # Dock O’Clock 0.4.8 validation
 
-17 December 2026 · **Automated checks passed. In-game testing is pending.**
+18 December 2026 · **Automated checks passed. In-game testing is pending.**
 
 ## Checks run
 
+- All 35 suites passed with the map size control. Checked every 5% step from 50% through 150% on simulated 640 × 426 continent maps for overlapping or clipped labels. Verified pier pointers during zoom and resizing, independent visibility and size across reloads, and no extra opening sound.
 - All 35 suites passed with Zorbin Fandazzle (14637) on the Forgotten Coast. Standalone and Voyager 1.0.3 both showed the Feathermoon Stronghold departure at his QuestieDB spawn, about 121 yards from the ferry. Simulated the mainland screen opening at 100 yards and clearing beyond 115, with Zorbin’s overhead countdown continuing independently.
 - All 35 suites passed with Feathermoon’s screen range centered on Voyager’s shore waypoint (-4209.4, 3290.6). Simulated entry at 150 yards and exit beyond 165 from both directions, standalone and with Voyager 1.0.3. Verified Jadenvis Seawatcher keeps his overhead board outside the screen radius, both boards share a countdown near him and the mainland stop retains its usual range. The precise pier edge still needs an in-game check.
 - All 35 suites passed with world map boards. Simulated all 25 departures on their zone maps, both continents, both Zephras Isle map IDs, the faction filter and zoom changes. Checked placement on a 640-unit canvas, temporary loss of map coordinates, silent flips, new timing data and a saved toggle. Map geometry and UI frames were simulated.
@@ -77,7 +78,7 @@
 | Observer | Simulated all 25 outbound legs. Rejected walking, taxis, swimming, jumps, teleports, restricted positions, motion gaps and ambiguous bearings. |
 | Display | Read both halves of each letter from the texture coordinates. Checked folding, staggered rolls, 01:00 to 00:59, both long port names, sample expiry, live restoration and frame reuse. |
 | Audio | Checked SFX paths, timing, shared towers, interrupted playback, mute, rolls only, missing APIs and unusable handles. |
-| Options | Mocked the Settings page, checkboxes, three sliders and preview buttons. Checked muted preferences across reloads, legacy modes, rounding, invalid input, closing the page and slash controls without the Settings API. |
+| Options | Mocked the Settings page, checkboxes, four size sliders, volume slider and preview buttons. Checked muted preferences across reloads, legacy modes, rounding, invalid input, closing the page and slash controls without the Settings API. |
 | Distance | Checked 90 audible slider, distance and clip combinations, zero volume, 10 and 28 yard boundaries, both axes, movement between sounds, camera turns, shared towers, invalid coordinates, combat and interaction checks on recycled plates. |
 | Standalone | Twelve paths, the three-stop circuit, both directions, cycle wraparound, timing corrections, realm separation and continued countdowns at 45 minutes, two hours and one week |
 | Sync and peers | Three separate Dock O’Clock clients, requests, delayed replies, opt-out, malformed packets, throttles and mocked decompression |
@@ -89,7 +90,7 @@
 
 ## Remaining in-game checks
 
-Open Feralas while flying. Check that both ferry clocks agree with station departures and that the gold pointers stay on the piers as you zoom and pan. Check the three Auberdine labels in Darkshore and the zeppelin pair in Durotar. Click through a label, switch **Map boards** off and on, then check the saved preference after `/reload`. Repeat with Questie and Leatrix Maps enabled.
+Open Feralas while flying. Change **Map board size** from 50% to 150% and check that both ferry clocks agree with station departures and that the gold pointers stay on the piers as you zoom and pan. Check the three Auberdine labels in Darkshore and the zeppelin pair in Durotar. Click through a label, switch **Map boards** off, use `/reload`, then turn them back on and check the saved size. Repeat with Questie and Leatrix Maps enabled.
 
 At a shared dock, open `/doclock settings` and adjust the screen and overhead sliders separately. Set X to -120 and Y to 85, then click **Apply**. Check that the whole row moves together, the overhead boards stay in place and the position survives a reload. Click **Reset** and check that the row returns to the top center while both sizes stay unchanged.
 
@@ -113,7 +114,7 @@ Leave the station open during a crossing with a loading screen. Check the return
 
 Left-click the minimap watch. Check the known departures, move the panel and close it with Escape. Verify right-click opens size and sound settings and the watch can move around the minimap. Check that `/doclock tick 5` clicks at displayed seconds ending in 5 and 0. On the large board, follow the first countdown.
 
-Compare Arcanist Laurain and the High Order Dockmaster with the actual Skycutter. Check the standalone English arrival announcement and a separate ride. Enable **Show untimed routes** and check that the two stops move into the countdown list. Compare all three size sliders and check scaling in ElvUI.
+Compare Arcanist Laurain and the High Order Dockmaster with the actual Skycutter. Check the standalone English arrival announcement and a separate ride. Enable **Show untimed routes** and check that the two stops move into the countdown list. Compare all four size sliders and check scaling in ElvUI.
 
 Target a different Auberdine Sentinel for each of `/doclock bind north`, `/doclock bind west` and `/doclock bind south`. Verify that the neighboring guards stay blank and that Thamarian’s stack stays intact. Test a reload, camera turn and `/doclock unbind west`. At Southshore, check Raul’s Auberdine countdown against the actual vessel.
 
@@ -125,7 +126,7 @@ Approach Idrieth Mossgrove from the city side of Stormwind Harbor. Check that **
 
 Revisit a known route after 45 minutes and again after two hours. Check the age with `/doclock debug` and confirm the board still shows a normal countdown and boarding prompt after a reload. Check for timing changes after a server restart and compare the next ride with the old prediction.
 
-After `/reload`, type `/doclock settings`. Verify all three checkboxes, three sliders and preview buttons at your UI scale. Disable ticking, mute and unmute, then reload to verify the tick choice and volume persist. Check that animations continue while muted.
+After `/reload`, type `/doclock settings`. Verify the visibility and sound checkboxes, size and volume sliders and preview buttons at your UI scale. Disable ticking, mute and unmute, then reload to verify the tick choice and volume persist. Check that animations continue while muted.
 
 Near the same visible attendant, compare `/doclock replay` up close, at about 18 yards and beyond 28 yards where plate settings allow. Check `/doclock debug` with the attendant targeted. During `/doclock demo`, walk away and listen for quieter clicks without a second opening. Actual client playback and perceived levels remain unverified.
 

@@ -3,9 +3,10 @@ local options, audio = ns.Options, ns.Audio
 local widgets, sounds, stopped, captions = {}, {}, {}, {}
 local now, panel, opened, combat = 0
 local db = { sound = "board", volume = 0/0, billboardScale = 0/0, screenX = 0/0, screenY = -1 }
-local resized = 0
-local function onResize()
-    resized = resized + 1
+local resized, mapResized = 0, 0
+local function onResize(key)
+    if key == "mapScale" then mapResized = mapResized + 1
+    else resized = resized + 1 end
 end
 local visibility = {}
 local function onVisibility(key)
@@ -93,6 +94,7 @@ options.Init(db, onResize, onVisibility)
 assert(db.showDockBoard and db.showDockmasters and db.showMapBoards and db.showAllFactions and #visibility == 0)
 assert(db.sound == "board" and not db.tick and db.volume == 100 and db.tickEvery == 1)
 assert(db.stationScale == 100 and db.billboardScale == 100 and db.screenScale == 100 and resized == 0)
+assert(db.mapScale == 100 and mapResized == 0)
 assert(db.screenX == 0 and db.screenY == 52)
 assert(options.Change("station", "124") and db.stationScale == 125 and resized == 1)
 assert(not options.Change("station", "151") and not options.Change("billboard", "49"))
@@ -117,7 +119,7 @@ assert(not options.Open() and not panel)
 combat = false
 assert(options.Open() and opened and panel.shown and #sounds == 0)
 local dockmasters, screen, map, factions, master, tick, five = table.unpack(widgets.CheckButton)
-local station, billboard, screenSize, slider = table.unpack(widgets.Slider)
+local station, billboard, screenSize, mapSize, slider = table.unpack(widgets.Slider)
 local xBox, yBox = table.unpack(widgets.EditBox)
 local apply, reset, rollTest, tickTest = table.unpack(widgets.Button)
 assert(#widgets.CheckButton == 7 and dockmasters.checked and screen.checked and map.checked and factions.checked)
@@ -125,8 +127,14 @@ assert(dockmasters.top == screen.top and dockmasters.left + dockmasters.hitWidth
 assert(screen.top == map.top and screen.left + screen.hitWidth < map.left)
 assert(map.top == factions.top and map.left + map.hitWidth < factions.left)
 assert(factions.left + factions.hitWidth <= 644 and factions.top + factions.h < station.top)
-assert(station.top + station.h + 16 < billboard.top and billboard.top + billboard.h + 16 < screenSize.top)
-assert(screenSize.top + screenSize.h + 16 < xBox.top and xBox.top + xBox.h < master.top)
+assert(station.top + station.h + 6 < billboard.top and billboard.top + billboard.h + 6 < screenSize.top)
+assert(screenSize.top + screenSize.h + 6 < mapSize.top)
+assert(mapSize.top + mapSize.h + 16 < xBox.top and xBox.top + xBox.h < master.top)
+for _, label in ipairs(captions) do
+    if label.parent.kind == "Slider" then
+        assert(label.parent == mapSize or label.parent == slider, "range labels must fit below the last track")
+    end
+end
 assert(xBox.top == yBox.top and yBox.top == apply.top and apply.top == reset.top)
 assert(xBox.left + xBox.w < yBox.left and yBox.left + yBox.w < apply.left)
 assert(apply.left + apply.w < reset.left and reset.left + reset.w <= 644)
@@ -167,13 +175,24 @@ assert(not db.showMapBoards and not map.checked and dockmasters.checked and scre
 assert(#visibility == 9 and visibility[9].key == "showMapBoards" and not visibility[9].enabled)
 options.Init(db, onResize, onVisibility)
 assert(not map.checked and options.Change("map", "off") and #visibility == 9)
-assert(not options.Change("map", "85") and not db.showMapBoards)
+-- The scale can be set while hidden, without turning map boards back on.
+assert(mapSize.value == 100 and mapSize.readout.text == "100%")
+assert(options.Change("map", "85") and not db.showMapBoards and not map.checked)
+assert(mapSize.value == 85 and mapSize.readout.text == "85%" and mapResized == 1)
+assert(options.Change("map", "84") and db.mapScale == 85 and mapResized == 1)
+assert(not options.Change("map", "49") and not options.Change("map", "151"))
+assert(not options.Change("map", 0/0) and not options.Change("map", "bad"))
+options.Init(db, onResize, onVisibility)
+assert(not map.checked and db.mapScale == 85 and mapSize.value == 85 and #visibility == 9)
 assert(options.Change("map", "on") and map.checked and db.showMapBoards)
+mapSize:SetValue(150)
+assert(db.mapScale == 150 and mapSize.readout.text == "150%" and mapResized == 2)
+assert(map.checked and db.stationScale == 125 and db.screenScale == 100 and db.billboardScale == 100)
 assert(#visibility == 10 and visibility[10].key == "showMapBoards" and visibility[10].enabled)
 assert(db.boardFriendly == false and db.boardNeutral and db.boardHostile)
 assert(db.sound == "board" and not db.billboardScreen and #sounds == 0)
-assert(#widgets.Slider == 4 and slider.low == 0 and slider.high == 100 and slider.step == 10)
-for _, size in ipairs({station, billboard, screenSize}) do
+assert(#widgets.Slider == 5 and slider.low == 0 and slider.high == 100 and slider.step == 10)
+for _, size in ipairs({station, billboard, screenSize, mapSize}) do
     assert(size.left == station.left)
     assert(size.low == 50 and size.high == 150 and size.step == 5)
 end
@@ -235,7 +254,8 @@ assert(options.Change("tick", "5") and db.sound == "off" and db.tick)
 assert(five.checked and not five.enabled and db.tickEvery == 5)
 options.Init(db)
 assert(options.Open() and not master.checked and five.checked and not five.enabled)
-assert(resized == 4 and station.value == 150 and billboard.value == 50 and #widgets.Slider == 4)
+assert(resized == 4 and station.value == 150 and billboard.value == 50 and #widgets.Slider == 5)
+assert(mapSize.value == 150 and mapResized == 2)
 master:Click()
 assert(db.sound == "all" and five.enabled and tickTest.enabled)
 tick:Click()
@@ -259,10 +279,10 @@ assert(not options.Change("tick", "3") and db.tickEvery == 1)
 now = 12
 assert(audio.Play({}, "tick"))
 db.tickEvery = "bad"
-db.stationScale, db.billboardScale = 30, 111
+db.stationScale, db.billboardScale, db.mapScale = 30, 111, 0/0
 options.Init(db)
 assert(db.tickEvery == 1 and not five.checked)
-assert(station.value == 100 and billboard.value == 110)
+assert(station.value == 100 and billboard.value == 110 and mapSize.value == 100)
 assert(options.Change("station", "105") and station.value == 105 and resized == 4)
 assert(not db.billboardScreen and not options.Change("station", "screen"))
 assert(options.Change("billboard", "screen") and db.billboardScreen and db.billboardScale == 110)
@@ -344,6 +364,7 @@ do
     map.scripts.OnEnter(map)
     assert(GameTooltip:IsOwned(map) and GameTooltip.title == "Map boards")
     assert(lines[#lines]:find("world map") and lines[#lines]:find("/doclock map"))
+    assert(lines[#lines]:find("Map board size") and lines[#lines]:find("/doclock map 85"))
     map.scripts.OnLeave(map)
     assert(not GameTooltip.shown)
     factions.scripts.OnEnter(factions)

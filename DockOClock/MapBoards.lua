@@ -135,13 +135,16 @@ local function place(card, index, scale)
         if not best or score < best then left, top, best = a, b, score end
         return score == 0
     end
-    for step = 0, 3 do
+    for step = 0, 6 do
         local d = GAP + step * (HEIGHT + 3)
-        if try(x - w/2, y - HEIGHT - d) or try(x - w/2, y + d)
-            or try(x + d, y - HEIGHT/2) or try(x - w - d, y - HEIGHT/2) then break end
+        local above, below = y - HEIGHT - d, y + d
+        if try(x - w/2, above) or try(x - w/2, below)
+            or try(x + d, y - HEIGHT/2) or try(x - w - d, y - HEIGHT/2)
+            or try(x + GAP, above) or try(x - w - GAP, above)
+            or try(x + GAP, below) or try(x - w - GAP, below) then break end
     end
     card.left, card.top = left, top
-    card.frame:SetScale(1 / scale)
+    card.frame:SetScale(scale)
     card.frame:SetPoint("TOPLEFT", layer, "TOPLEFT", left, -top)
     card.dot:SetPoint("CENTER", card.frame, "TOPLEFT", x - left, top - y)
     card.lead:SetStartPoint("TOPLEFT", card.frame, x - left, top - y)
@@ -184,10 +187,13 @@ local function update(server)
     end
     if #visible == 0 then return end
     local scroll = map.ScrollContainer
-    local scale = map.GetCanvasScale and map:GetCanvasScale()
+    local zoom = map.GetCanvasScale and map:GetCanvasScale()
         or scroll and scroll.GetCanvasScale and scroll:GetCanvasScale() or canvas:GetScale()
-    if not number(scale) or scale <= 0 then return end
-    local w, h = canvas:GetWidth() * scale, canvas:GetHeight() * scale
+    if not number(zoom) or zoom <= 0 then return end
+    -- Lay out in board units so labels, clamping and pier offsets agree
+    -- at every size. Cancel map zoom to keep the chosen size on screen.
+    local scale = (settings.mapScale or 100) / 100 / zoom
+    local w, h = canvas:GetWidth() / scale, canvas:GetHeight() / scale
     if w <= 0 or h <= 0 then return end
     local initial = not width
     if w ~= width or h ~= height or scale ~= lastScale then

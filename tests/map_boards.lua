@@ -67,7 +67,7 @@ local function checkLayout(n)
                 local g = b.frame
                 if g:IsVisible() and g ~= f then
                     assert(f.x+f.w <= g.x or g.x+g.w <= f.x or f.y+f.h <= g.y or g.y+g.h <= f.y,
-                        "overlap at " .. a.key .. " and " .. b.key)
+                        "overlap at " .. (db.mapScale or 100) .. "% between " .. a.key .. " and " .. b.key)
                 end
             end
         end
@@ -110,6 +110,16 @@ layer:OnUpdate(.01)
 assert(ferry.frame.scale == .5 and requests == 2)
 checkMarker()
 
+-- Resize the open map independently of zoom and without fetching new data.
+for _, percent in ipairs({50, 85, 150, 100}) do
+    db.mapScale = percent
+    boards.Refresh(db)
+    assert(ferry.frame.scale * scale == percent / 100)
+    assert(requests == 2 and snapshots == 1 and not next(ferry.active))
+    checkMarker()
+    checkLayout(2)
+end
+
 -- New timings arrive even while looking at a remote map. Both docks
 -- share the station's departure clock, without playing a nearby roll.
 assert(ns.Ledger.Observe("path-303", server * 1000.0 - 12))
@@ -129,16 +139,21 @@ assert(ferry.tilde.text == "~")
 -- Check crowded piers, different continents, the two island map IDs,
 -- a faction filter change and an unsupported projection.
 scale, id = 1, 1439
+db.mapScale = 150
 layer:OnUpdate(.02)
 checkLayout(3)
 assert(not ferry.frame.shown)
 canvas.w, canvas.h = 640, 426
-id = 1414
-layer:OnUpdate(.02)
-checkLayout(12)
-instance, id = 0, 1415
-layer:OnUpdate(.02)
-checkLayout(11)
+for world = 1, 0, -1 do
+    instance, id = world, world == 1 and 1414 or 1415
+    layer:OnUpdate(.02)
+    for percent = 50, 150, 5 do
+        db.mapScale = percent
+        boards.Refresh(db)
+        checkLayout(instance == 1 and 12 or 11)
+    end
+end
+db.mapScale = 100
 id = 1434
 layer:OnUpdate(.02)
 checkLayout(3)
@@ -171,9 +186,14 @@ checkLayout(2)
 db.showMapBoards = false
 boards.Refresh(db, server)
 checkLayout(0)
+db.mapScale = 75
+boards.Refresh(db)
+checkLayout(0)
 db.showMapBoards = true
 boards.Refresh(db, server)
 assert(fields["boat-feathermoon:a"] == ferry and not next(ferry.active))
+assert(ferry.frame.scale == .75)
+checkMarker()
 checkLayout(2)
 
 -- Visit every zone. The deliberately overlapping test map bounds must
