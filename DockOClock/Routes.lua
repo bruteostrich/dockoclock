@@ -18,6 +18,7 @@ local attendants = {
     [12657] = { "boat-menethil-southshore", "a" },    -- Don Pompa, Menethil Harbor
     [12658] = { "boat-menethil-theramore", "a" },     -- Adam Lind, Menethil Harbor
     [12716] = { "boat-menethil-theramore", "b" },     -- Decedra Willham, Theramore
+    [3700]  = { "boat-feathermoon", "a" },            -- Jadenvis Seawatcher, Feathermoon Stronghold
     [256306] = { "airship-zephras-dalaran", "b" },    -- Arcanist Laurain, Dalaran
     [275269] = { "airship-zephras-dalaran", "a" },    -- High Order Dockmaster, Zephras Isle
     [275270] = { "airship-zephras-mulgore", "a" },    -- Windshapers Dockmaster, Zephras Isle
@@ -77,6 +78,7 @@ local spawns = {
     [12657]  = { map = 0, x = -3720.63,  y = -596.35, approach = true },
     [12658]  = { map = 0, x = -3906.40,  y = -609.17, approach = true },
     [12716]  = { map = 1, x = -4003.48,  y = -4717.20, approach = true },
+    [3700]   = { map = 1, x = -4316.84,  y = 3292.65, approach = true },
     [12656]  = { map = 1, x = 6494.53,   y = 801.78, approach = true },
     [10118]  = { map = 1, x = 8694.07,   y = 950.01, approach = true },
     -- Approximate NPC positions from QuestieDB and the dock map bounds.
@@ -106,6 +108,9 @@ local screenRanges = {
     [Routes.ByCreature[12657]] = { enter = Routes.ENTER * 1.85, attendant = true }, -- Menethil to Southshore
     [Routes.ByCreature[12658]] = { enter = 220 }, -- Menethil to Theramore
     [Routes.ByCreature[12716]] = { enter = Routes.ENTER * 2, attendant = true }, -- Theramore to Menethil
+    -- Voyager's island pier waypoint, about 13 yards inland from the ferry.
+    -- Only this point controls the Feathermoon screen countdown.
+    [Routes.ByCreature[3700]] = { enter = 150, point = { map = 1, x = -4209.4, y = 3290.6 } },
     [Routes.ByCreature[9566]] = { enter = 160 }, -- Undercity to Orgrimmar
     [Routes.ByCreature[3150]] = { enter = 160 }, -- Undercity to Grom'gol
     [Routes.ByCreature[9564]] = { enter = 280 }, -- Orgrimmar to Undercity
@@ -126,6 +131,9 @@ for _, path in pairs(ns.Paths) do
         local range = screenRanges[k]
         if range then
             local extra = range.attendant and offsets[k] or 0
+            if range.point then
+                extra = math.ceil(math.sqrt((pier.x - range.point.x)^2 + (pier.y - range.point.y)^2))
+            end
             Routes.SEARCH = math.max(Routes.SEARCH, range.enter + screenBuffer + extra)
         end
     end
@@ -235,18 +243,26 @@ end
 
 -- Both readers use the same timing row as the player approaches the pier.
 -- An early screen appearance must not count as entering nameplate range.
-local function addNearby(active, previous, k, stop, id, side, yards)
+local function addNearby(active, previous, k, stop, id, side, yards, x, y, map)
     local prior = previous[k]
     local limit = prior and not prior.screenOnly and Routes.EXIT or Routes.ENTER
     local atDock = inRange(k, yards, limit)
-    if not atDock then
-        local range = screenRanges[k]
-        if not range then return end
-        local radius = range.enter + (prior and screenBuffer or 0)
-        if yards > radius and not (range.attendant and inRange(k, yards, radius, true)) then return end
+    local range = screenRanges[k]
+    local onScreen = atDock
+    if range then
+        local radius = range.enter + (prior and not prior.dockOnly and screenBuffer or 0)
+        local point = range.point
+        if point then
+            -- Voyager reports distance to the vessel. Measure from the
+            -- pier independently, even while the attendant is in range.
+            onScreen = map == point.map and (x - point.x)^2 + (y - point.y)^2 <= radius^2
+        elseif not atDock then
+            onScreen = yards <= radius or (range.attendant and inRange(k, yards, radius, true))
+        end
     end
+    if not atDock and not onScreen then return end
     active[k] = { id = id, side = side, destination = stop.destination,
-        distanceYards = yards, screenOnly = not atDock }
+        distanceYards = yards, screenOnly = not atDock, dockOnly = not onScreen }
 end
 
 function Routes.PlayerFaction()
@@ -258,6 +274,7 @@ end
 
 function Routes.Nearby(index, rows, previous, x, y, map)
     local active, supplied = {}, {}
+    if not map then x, y, map = Routes.PlayerPosition() end
     for _, row in ipairs(rows or {}) do
         -- Voyager 1.0.3 marks an active ride cyan. Its distance may then refer
         -- to the far pier, while its side still describes the origin.
@@ -267,14 +284,13 @@ function Routes.Nearby(index, rows, previous, x, y, map)
             local k = key(row.id, row.side)
             local stop, yards = index[k], row.distanceYards
             if stop and row.kind == stop.kind and type(yards) == "number" and yards >= 0 then
-                addNearby(active, previous, k, stop, row.id, row.side, yards)
+                addNearby(active, previous, k, stop, row.id, row.side, yards, x, y, map)
             end
         end
     end
     -- Standalone scans every stop. Voyager's local list omits the other
     -- faction, so only fill in missing services it advertises in its index.
     -- An explicit row (including a ride or an out-of-range pier) always wins.
-    if not map then x, y, map = Routes.PlayerPosition() end
     if not map then return active end
     local mine = rows and Routes.PlayerFaction()
     for _, path in pairs(ns.Paths) do
@@ -285,7 +301,7 @@ function Routes.Nearby(index, rows, previous, x, y, map)
                     local center = path.kind == "airship" and positions[k] or pier
                     local d2 = (x - center.x)^2 + (y - center.y)^2
                     if index[k] and d2 <= Routes.SEARCH^2 then
-                        addNearby(active, previous, k, index[k], pier.id, pier.side, math.sqrt(d2))
+                        addNearby(active, previous, k, index[k], pier.id, pier.side, math.sqrt(d2), x, y, map)
                     end
                 end
             end

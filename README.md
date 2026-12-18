@@ -30,12 +30,13 @@ The clock flips silently each second. Gold means scheduled, green means boarding
 
 ## Boards near a transport
 
-The screen board normally opens within 100 yards of a stop and stays through 115 yards. Eight departures open earlier.
+The screen board normally opens within 100 yards of a stop and stays through 115 yards. Nine departures have their own ranges.
 
 - **Southshore to Auberdine** appears within 115 yards of the pier or Raul Sweete and stays visible until you’re more than 130 yards from both.
 - **Menethil Harbor to Southshore** appears within 185 yards of the pier or Don Pompa and stays visible until you’re more than 200 yards from both.
 - **Menethil Harbor to Theramore** appears within 220 yards of its pier and stays visible through 235 yards.
 - **Theramore to Menethil Harbor** appears within 200 yards of Decedra Willham or the pier and stays visible until you’re more than 215 yards from both.
+- **Feathermoon Stronghold to the Forgotten Coast** appears within 150 yards of the end of the island pier and stays visible through 165 yards. Jadenvis Seawatcher’s overhead board has its own range.
 - **Undercity to Orgrimmar** and **Undercity to Grom’gol** each appear within 160 yards of their platform and stay visible through 175 yards.
 - **Orgrimmar to Undercity** and **Orgrimmar to Grom’gol** each appear within 280 yards of their platform and stay visible through 295 yards.
 
@@ -257,6 +258,7 @@ Offset, minimap position, signs, sound and standalone sharing preferences are sa
 | Menethil Harbor | [Don Pompa 12657](https://guide.wow4ever.se/en/npc/12657) | Southshore, then Auberdine |
 | Menethil Harbor | [Adam Lind 12658](https://guide.wow4ever.se/en/npc/12658) | Theramore |
 | Theramore | [Decedra Willham 12716](https://www.foreverwiki.net/w/Decedra_Willham/) | Menethil Harbor |
+| Feathermoon Stronghold | [Jadenvis Seawatcher 3700](https://wowforever.gg/en/atlas/knowledge/npcs/jadenvis-seawatcher-n3700/) | The Forgotten Coast |
 | Dalaran | Arcanist Laurain 256306 | Zephras Isle |
 | Zephras Isle | High Order Dockmaster 275269 | Dalaran |
 | Mulgore, Skywatcher Plateau | Brix Xizzix 262502 | Zephras Isle |
@@ -295,7 +297,7 @@ Dock O’Clock trims the recording, reduces low frequencies, balances the channe
 
 To rebuild the 42 Ogg files from the edited preview WAVs, use FFmpeg with libvorbis and run `.\scripts\GenerateSounds.ps1 -WavDirectory <folder> -OutputDirectory <new-folder>`. The source folder must contain `Frankfurt-Opening.wav` and `Frankfurt-Change.wav`. These development inputs are separate from the game installation.
 
-The opening animation and sound levels use the pier points from `Paths.lua` with adjustments for Grizzlowe, Grimble, Sadi, Idrieth Mossgrove, Raul Sweete, Thamarian, Nessa Shadowsong, Don Pompa, Adam Lind, Decedra Willham and the four Skycutter attendants in `Routes.lua`. Locations were checked against QuestieDB Forever 1.1.15 and converted using the Forever map bounds. No Questie installation is required.
+The opening animation and sound levels use the pier points from `Paths.lua` with adjustments for Grizzlowe, Grimble, Sadi, Idrieth Mossgrove, Raul Sweete, Thamarian, Nessa Shadowsong, Don Pompa, Adam Lind, Decedra Willham and the four Skycutter attendants in `Routes.lua`. Locations were checked against QuestieDB Forever 1.1.15 and converted using the Forever map bounds. At Feathermoon Stronghold, the addon uses [Jadenvis Seawatcher’s recorded position](https://www.wowforeverfriends.org/npcs/3700/) for his board and keeps the ferry marker at the pier. No Questie installation is required.
 
 ## Route data credits
 

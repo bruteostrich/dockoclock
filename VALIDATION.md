@@ -4,6 +4,7 @@
 
 ## Checks run
 
+- All 35 suites passed with Feathermoon’s screen range centered on Voyager’s shore waypoint (-4209.4, 3290.6). Simulated entry at 150 yards and exit beyond 165 from both directions, standalone and with Voyager 1.0.3. Verified Jadenvis Seawatcher keeps his overhead board outside the screen radius, both boards share a countdown near him and the mainland stop retains its usual range. The precise pier edge still needs an in-game check.
 - All 35 suites passed with world map boards. Simulated all 25 departures on their zone maps, both continents, both Zephras Isle map IDs, the faction filter and zoom changes. Checked placement on a 640-unit canvas, temporary loss of map coordinates, silent flips, new timing data and a saved toggle. Map geometry and UI frames were simulated.
 - All 34 suites passed for Theramore’s Menethil Harbor countdown. Checked entry at 200 yards from Decedra Willham and the pier, exit beyond 215 yards, normal overhead range and suppression during a ride. Voyager 1.0.3 supplied a countdown within 200 yards of Decedra even when the ship was farther away. Menethil kept its 220/235-yard range.
 - All 34 suites passed for the Orgrimmar zeppelins. Checked the separate platform distances on the southern approach, screen entry at 280 yards, exit beyond 295 yards, normal nameplate ranges and unchanged return trips. Tested both factions with Voyager 1.0.3.

@@ -2,7 +2,7 @@ local _, ns = ...
 local events = CreateFrame("Frame")
 local settings, timer
 local voyager, inWorld = false, false
-local screenArea, active, remote = {}, {}, {}
+local nearby, screenArea, active, remote = {}, {}, {}, {}
 local empty, previousPlates = {}, {}
 local screenStops, overheadStops = empty, empty
 
@@ -72,11 +72,12 @@ local function poll()
     local read = voyager and ns.Voyager.Read or ns.Standalone.Read
     local now = GetTime()
     ns.Nauticus.Poll(GetServerTime())
-    screenArea = read(screenArea, now)
-    -- Keep the longer screen preview out of nameplates, automatic stop
-    -- selection and world signs. All displays share one timing sample.
-    active = {}
-    for key, row in pairs(screenArea) do
+    nearby = read(nearby, now)
+    -- Screen and attendant ranges can overlap in either direction.
+    -- Keep one timing sample and track each range across polls.
+    screenArea, active = {}, {}
+    for key, row in pairs(nearby) do
+        if not row.dockOnly then screenArea[key] = row end
         if not row.screenOnly then active[key] = row end
     end
     local server = GetServerTime()
@@ -189,13 +190,13 @@ events:SetScript("OnEvent", function(_, event, unit, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         cancelPoll()
         ns.Observer.Reset()
-        screenArea, active, remote, inWorld = {}, {}, {}, true
+        nearby, screenArea, active, remote, inWorld = {}, {}, {}, {}, true
         ns.Station.Resume()
         poll()
     elseif event == "PLAYER_LEAVING_WORLD" then
         cancelPoll()
         ns.Observer.Reset()
-        screenArea, active, remote, inWorld = {}, {}, {}, false
+        nearby, screenArea, active, remote, inWorld = {}, {}, {}, {}, false
         ns.Station.Suspend()
         if ns.MapBoards then ns.MapBoards.Hide() end
         ns.World.Suspend()

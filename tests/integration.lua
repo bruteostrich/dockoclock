@@ -1493,26 +1493,65 @@ do
     command("dockmasters on")
     assert(select(2, copies("Ratchet")))
 
-    -- Unmapped piers work without an attendant. Keep the same row through
-    -- the exit band, release at 116 yards and reuse it on the next approach.
+    -- Approach Feathermoon from the north, where the ferry is closer
+    -- than the pier end. Only the pier end sets the 150/165 boundaries.
     DockOClockDB, DockOClockSightings = {sync = false}, {}
     plates, guids = {}, {}
-    x, y, map = -4197.3 + 105, 3286.6, 1
+    local pierX, pierY = -4209.4, 3290.6
+    x, y, map = pierX + 151, pierY, 1
     command = login(nil)
     none()
-    x = -4197.3 + 99
+    x = pierX + 150
     tick(1)
     local coast = assert(copies("The Forgotten Coast"))
     assert(coast.onUpdate and coast.displayClock == "--:--")
-    x = -4197.3 + 115
+    x = pierX + 165
     tick(1)
     assert(copies("The Forgotten Coast") == coast)
-    x = -4197.3 + 116
+    x = pierX + 166
     tick(1)
     none()
     x = -4197.3
     tick(1)
     assert(copies("The Forgotten Coast") == coast and coast.onUpdate)
+
+    -- Jadenvis is about 120 yards south of the ferry. Start a fresh
+    -- visit at his position and verify that his board is island-side only.
+    do
+        local jadenvis = attach(one, 3700)
+        x, y = -4316.84, 3292.65
+        local doclock, client = login(nil)
+        assert(client.Ledger.Observe("path-303", GetServerTime() * 1000.0 - 12))
+        tick(1)
+        local screen, overhead = copies("The Forgotten Coast")
+        assert(screen and overhead.parent == jadenvis and screen.countdown == overhead.countdown)
+        assert(overhead.countdown == "Board now · Leaves in 0:29")
+        guids.target = guids[one]
+        doclock("debug")
+        assert(messages[#messages]:find("boat-feathermoon · side a", 1, true))
+        -- Heading inland keeps his plate in range after the screen
+        -- clears. His plate alone must not grant the screen exit buffer.
+        x, y = pierX - 165, pierY
+        tick(1)
+        assert(copies("The Forgotten Coast") == screen)
+        x = pierX - 166
+        tick(1)
+        local inland, plate = copies("The Forgotten Coast")
+        assert(not inland and plate == overhead)
+        x = pierX - 151
+        tick(1)
+        assert(not copies("The Forgotten Coast") and select(2, copies("The Forgotten Coast")) == overhead)
+        x = pierX - 150
+        tick(1)
+        assert(copies("The Forgotten Coast") and select(2, copies("The Forgotten Coast")) == overhead)
+        x, y = -4347.8, 2444.4
+        tick(1)
+        assert(not copies("The Forgotten Coast"))
+        assert(copies("Feathermoon Stronghold") and not select(2, copies("Feathermoon Stronghold")))
+        x = -4347.8 + 116
+        tick(1)
+        none()
+    end
 
     -- Menethil's Theramore countdown starts well before Adam's board.
     -- Simulate both nameplates staying visible throughout the walk.

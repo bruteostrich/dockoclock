@@ -319,6 +319,38 @@ local village = assert(ns.Voyager.Read({}, GetTime())[ns.Routes.ByCreature[10118
 assert(village.destination == "Auberdine" and village.side == "b" and village.distanceYards > 170)
 assert(village.state.routeId == "path-293" and village.state.seconds)
 
+-- Jadenvis is outside the normal pier radius on the island side.
+function UnitPosition() return -4316.84, 3292.65, 0, 1 end
+env.UnitPosition = UnitPosition
+db["path-303"] = { epochMs = 42000, seenAt = seconds, tier = 1, verified = true }
+local ferry = assert(ns.Voyager.Read({}, GetTime())[ns.Routes.ByCreature[3700]])
+assert(ferry.side == "a" and ferry.destination == "The Forgotten Coast" and ferry.distanceYards > 115)
+assert(not ferry.screenOnly and not ferry.dockOnly and ferry.state.routeId == "path-303" and ferry.state.seconds)
+-- The vessel is closer on the north side and farther away inland.
+-- Both approaches must use the same pier-end boundary with Voyager.
+do
+    local key, pierX, pierY = ns.Routes.ByCreature[3700], -4209.4, 3290.6
+    local offset = 151
+    function UnitPosition() return pierX + offset, pierY, 0, 1 end
+    env.UnitPosition = UnitPosition
+    assert(not ns.Voyager.Read({}, GetTime())[key])
+    offset = 150
+    local north = ns.Voyager.Read({}, GetTime())
+    assert(north[key].screenOnly and north[key].distanceYards < 150 and north[key].state.seconds)
+    offset = 165
+    assert(ns.Voyager.Read(north, GetTime())[key].screenOnly)
+    offset = 166
+    assert(not ns.Voyager.Read(north, GetTime())[key])
+    offset = -151
+    local inland = ns.Voyager.Read({}, GetTime())
+    assert(inland[key].dockOnly and not inland[key].screenOnly)
+    offset = -150
+    local both = ns.Voyager.Read(inland, GetTime())
+    assert(not both[key].dockOnly and both[key].distanceYards > 150)
+    offset = -166
+    assert(ns.Voyager.Read(both, GetTime())[key].dockOnly)
+end
+
 -- At the north pier Voyager lists both Menethil departures. Only the
 -- Theramore screen row should reach this far from the south pier.
 vf.L.CIRCUIT_FMT = "%s via %s"
