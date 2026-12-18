@@ -7,7 +7,8 @@ local DEFAULT_X, DEFAULT_Y, MAX_COORD = 0, 52, 99999
 local SIGN_ROWS, SIGN_TOP, SIGN_PITCH = 5, 440, 28
 local SIGN_HEADER = SIGN_TOP - 50
 local visibilityKeys = {
-    dockmasters = "showDockmasters", screen = "showDockBoard", factions = "showAllFactions",
+    dockmasters = "showDockmasters", screen = "showDockBoard",
+    map = "showMapBoards", factions = "showAllFactions",
 }
 
 local function sizePercent(value)
@@ -127,11 +128,11 @@ local function build(panel)
         label:SetText(caption)
         return label
     end
-    local function checkbox(key, x, y, caption, help)
+    local function checkbox(key, x, y, caption, hitWidth, help)
         local check = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x, -y)
         check:SetSize(28, 28)
-        check:SetHitRectInsets(0, help and -164 or -190, 0, 0)
+        check:SetHitRectInsets(0, 28 - (hitWidth or 218), 0, 0)
         local label = check:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         label:SetPoint("LEFT", check, "RIGHT", 4, 0)
         label:SetText(caption)
@@ -207,12 +208,14 @@ local function build(panel)
 
     text(18, "Dock O’Clock", "GameFontNormalLarge")
     text(21, "Settings are saved for this character.", "GameFontHighlightSmall", 172)
-    local dockmasters = checkbox("dockmasters", 16, 40, "Dockmaster boards",
+    local dockmasters = checkbox("dockmasters", 16, 40, "Dockmaster boards", 188,
         "Attach boards to visible NPC nameplates, including your custom signs. Use /doclock dockmasters on or off.")
-    local screen = checkbox("screen", 230, 40, "Screen board",
+    local screen = checkbox("screen", 212, 40, "Screen board", 144,
         "Show nearby transports even when no dockmaster is visible. Use /doclock screen on or off. Screen position moves the whole row. Negative X moves left, positive X moves right and Y measures down from the top.")
-    local factions = checkbox("factions", 444, 40, "All factions",
-        "Include nearby transports from the opposing faction. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
+    local map = checkbox("map", 364, 40, "Map boards", 136,
+        "Show departure countdowns beside ports on the world map. Green means boarding. A ~ marks an estimate. Use /doclock map on or off.")
+    local factions = checkbox("factions", 508, 40, "All factions", 136,
+        "Include opposing-faction routes on dockmaster, screen and map boards. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
     local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 76,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
     local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Overhead board size", 115,
@@ -363,6 +366,7 @@ local function build(panel)
         local audible = enabled and db.volume > 0
         dockmasters:SetChecked(db.showDockmasters)
         screen:SetChecked(db.showDockBoard)
+        map:SetChecked(db.showMapBoards)
         factions:SetChecked(db.showAllFactions)
         master:SetChecked(enabled)
         tick:SetChecked(db.tick)

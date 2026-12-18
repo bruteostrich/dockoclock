@@ -31,4 +31,5 @@ WorldLandmarks.lua
 World.lua
 Station.lua
 Minimap.lua
+MapBoards.lua
 Main.lua

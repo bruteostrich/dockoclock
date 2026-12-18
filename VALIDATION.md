@@ -4,6 +4,7 @@
 
 ## Checks run
 
+- All 35 suites passed with world map boards. Simulated all 25 departures on their zone maps, both continents, both Zephras Isle map IDs, the faction filter and zoom changes. Checked placement on a 640-unit canvas, temporary loss of map coordinates, silent flips, new timing data and a saved toggle. Map geometry and UI frames were simulated.
 - All 34 suites passed for Theramore’s Menethil Harbor countdown. Checked entry at 200 yards from Decedra Willham and the pier, exit beyond 215 yards, normal overhead range and suppression during a ride. Voyager 1.0.3 supplied a countdown within 200 yards of Decedra even when the ship was farther away. Menethil kept its 220/235-yard range.
 - All 34 suites passed for the Orgrimmar zeppelins. Checked the separate platform distances on the southern approach, screen entry at 280 yards, exit beyond 295 yards, normal nameplate ranges and unchanged return trips. Tested both factions with Voyager 1.0.3.
 - All 34 suites passed after splitting the overhead and screen size controls and adding a shared screen position. Simulated an upgrade from 90%, changes to all three sliders, typed coordinates, invalid entries, reset and reload. Checked that the three Auberdine countdowns stay on screen in a narrow window, return to the saved position when space permits and move without restarting the opening.
@@ -85,6 +86,8 @@
 | Timing, plates, Voyager adapter and integration | Login with and without Voyager, no duplicate local messaging, age and transition rules, one billboard per visible stop, no detached panels, chat previews, world changes and reloads |
 
 ## Remaining in-game checks
+
+Open Feralas while flying. Check that both ferry clocks agree with station departures and that the gold pointers stay on the piers as you zoom and pan. Check the three Auberdine labels in Darkshore and the zeppelin pair in Durotar. Click through a label, switch **Map boards** off and on, then check the saved preference after `/reload`. Repeat with Questie and Leatrix Maps enabled.
 
 At a shared dock, open `/doclock settings` and adjust the screen and overhead sliders separately. Set X to -120 and Y to 85, then click **Apply**. Check that the whole row moves together, the overhead boards stay in place and the position survives a reload. Click **Reset** and check that the row returns to the top center while both sizes stay unchanged.
 

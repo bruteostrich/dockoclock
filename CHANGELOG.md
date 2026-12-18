@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added silent split-flap departure clocks beside ports on zone and continent maps. They start enabled. Turn off **Map boards** in Settings or use `/doclock map off`.
 - Both zeppelin countdowns outside Orgrimmar now appear on screen within 280 yards of their platforms and stay visible through 295 yards.
 - **Screen board size** and **Overhead board size** now adjust independently. Both keep your previous small board size when you upgrade.
 - Set **Screen position** in Settings to move all nearby countdowns together. Use **Reset** to return to the top center. You can also use `/doclock anchor -120 85` and `/doclock anchor reset`.

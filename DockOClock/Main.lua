@@ -46,8 +46,12 @@ local function render()
     renderPlates()
 end
 
-local function visibilityChanged()
+local function visibilityChanged(key)
     if not inWorld then return end
+    if ns.MapBoards and (key == "showMapBoards" or key == "showAllFactions") then
+        ns.MapBoards.Refresh(settings, GetServerTime())
+        if key == "showMapBoards" then return end
+    end
     if settings.showDockmasters then ns.Plates.Reconcile() end
     render()
 end
@@ -85,6 +89,7 @@ local function poll()
     -- one-second sample, without extra calls for other piers at this dock.
     cancelPoll()
     timer = C_Timer.NewTimer(1, poll)
+    if ns.MapBoards then ns.MapBoards.Refresh(settings, server) end
 end
 
 -- Coalesce calibration bursts and zone events, letting the provider finish
@@ -140,7 +145,7 @@ local function login()
     if type(settings.offset) ~= "number" or not (settings.offset >= 0 and settings.offset <= 100) then
         settings.offset = 18
     end
-    settings.fallback = nil -- The two visibility preferences are independent.
+    settings.fallback = nil -- Each display has its own visibility preference.
     local removed = ns.Signs.Init(settings)
     ns.World.Init(settings)
     if removed > 0 then
@@ -149,6 +154,9 @@ local function login()
     end
     ns.Station.Init(settings)
     ns.Options.Init(settings, resize, visibilityChanged)
+    if not ns.MapBoards then
+        message("Map boards didn't load. Restart WoW to pick up the new addon file.")
+    end
     resize()
     ns.Minimap.Init(settings, ns.Station.Toggle)
     settings.sync = settings.sync ~= false
@@ -189,6 +197,7 @@ events:SetScript("OnEvent", function(_, event, unit, ...)
         ns.Observer.Reset()
         screenArea, active, remote, inWorld = {}, {}, {}, false
         ns.Station.Suspend()
+        if ns.MapBoards then ns.MapBoards.Hide() end
         ns.World.Suspend()
         ns.Plates.Reset()
         render()
@@ -377,18 +386,19 @@ SlashCmdList.DOCKOCLOCK = function(input)
         message("Stops for /doclock sign: " .. table.concat(parts, " · "))
     elseif cmd == "settings" then
         if not ns.Options.Open() then
-            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/factions on/off, station/billboard/screen 50–150.")
+            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/map/factions on/off, station/billboard/screen 50–150.")
         end
     elseif cmd == "anchor" then
         local changed = ns.Options.Change(cmd, arg)
         local status = string.format("Screen position X %d · Y %d down from top", settings.screenX, settings.screenY)
         if not changed then status = status .. " · /doclock anchor X Y or /doclock anchor reset" end
         message(status)
-    elseif (cmd == "screen" and not number) or cmd == "dockmasters" or cmd == "factions" or cmd == "fallback" then
+    elseif (cmd == "screen" and not number) or cmd == "dockmasters" or cmd == "map" or cmd == "factions" or cmd == "fallback" then
         local key = cmd == "fallback" and "screen" or cmd
         local changed = (arg == "on" or arg == "off") and ns.Options.Change(key, arg)
         local status = "Screen board " .. (settings.showDockBoard and "on" or "off")
             .. " · dockmaster boards " .. (settings.showDockmasters and "on" or "off")
+            .. " · map boards " .. (settings.showMapBoards and "on" or "off")
             .. " · all factions " .. (settings.showAllFactions and "on" or "off")
         if not changed then status = status .. " · /doclock " .. key .. " on/off" end
         message(status)
@@ -426,6 +436,6 @@ SlashCmdList.DOCKOCLOCK = function(input)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
+        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, world, bind/unbind north/west/south, settings, station/billboard/screen 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off")
     end
 end
