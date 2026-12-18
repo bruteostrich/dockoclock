@@ -20,7 +20,6 @@ ignore:
   - node_modules
   - package.json
   - package-lock.json
-  - DockOClock-Codex-Handoff.md
   - VALIDATION.md
 
 manual-changelog:
