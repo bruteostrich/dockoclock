@@ -53,4 +53,6 @@ end
 assert(not ns.Ledger.Get("path-302"))
 frame:OnEvent("BN_CHAT_MSG_ADDON", "VYF1", wire, "WHISPER", 42)
 local record = assert(ns.Ledger.Get("path-302"), "Main should read the fourth event argument as sender ID")
-assert(record.verified and record.tier == 2 and record.epochMs == 80000)
+local path = ns.Paths["path-302"]
+assert(record.verified and record.tier == 2 and record.periodMs == path.period)
+assert(record.epochMs == ns.Ledger.Rebase(path.vyf, path, 80000, record.seenAt))

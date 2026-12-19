@@ -1,70 +1,38 @@
 local _, ns = ...
-local OneForAll = {}
-ns.OneForAll = OneForAll
+local ServerClock = {}
+ns.ServerClock = ServerClock
 
--- OneForAll 6.17.0 exposes the Azeroth Tripview timetable at runtime.
--- Match the ordered physical stops in Paths.lua, independent of which
--- direction is called side A. No observations or phase offsets are shared.
-local routes = {
-    ["path-11167"] = "MH_AU", ["path-11391"] = "RG_TA",
-    ["path-11398"] = "ZI_DA", ["path-11457"] = "ZI_MU",
-    ["path-11616"] = "SW_AU", ["path-241"] = "RA_BB",
-    ["path-285"] = "OG_GG", ["path-292"] = "MH_TH",
-    ["path-293"] = "RT_AU", ["path-301"] = "UC_GG",
-    ["path-302"] = "OG_UC", ["path-303"] = "FM_FC",
+-- The uncertainty values (seconds) are from OneForAll Forever 6.17.0's
+-- Tripview timetable. The complete route data lives in Paths.lua.
+-- No runtime dependency or observation is needed. The measured Mulgore
+-- circuit differs from Tripview, so its error bound does not apply.
+local uncertainty = {
+    ["path-11167"] = 4, ["path-11391"] = 25, ["path-11398"] = 25,
+    ["path-11616"] = 4, ["path-241"] = 4, ["path-285"] = 10,
+    ["path-292"] = 4, ["path-293"] = 4, ["path-301"] = 10,
+    ["path-302"] = 10, ["path-303"] = 10,
 }
-local cache = {}
 
-local function readable(value, kind)
-    return not (issecretvalue and issecretvalue(value)) and type(value) == kind
-end
-
-local function timetable()
-    local addon = _G.OneForAll
-    local data = readable(addon, "table") and addon.TRANSPORT_TIMES
-    return readable(data, "table") and readable(data.routes, "table") and data.routes
-end
-
-local function seconds(value, limit)
-    return readable(value, "number") and value >= 0 and value < limit
-end
-
-function OneForAll.Get(id)
-    local all = timetable()
-    local route = all and all[routes[id]]
-    if not readable(route, "table") then return end
-    local cached = cache[id]
-    if cached and cached.route == route then return cached end
-
-    local path, period = ns.Paths[id], route.period
-    if not path or #route ~= #path.stops or not seconds(period, 1000) or period == 0 then return end
-    local stops = {}
-    for i, pier in ipairs(path.stops) do
-        local dock = route[i]
-        if not readable(dock, "table") or not seconds(dock[1], period)
-            or not seconds(dock[2], period) or dock[1] == dock[2] then return end
-        stops[pier.id .. ":" .. pier.side] = {
-            arrival = dock[1] * 1000.0, departure = dock[2] * 1000.0,
-        }
-    end
-    cache[id] = {
-        source = "OneForAll", verified = false, route = route, stops = stops,
-        period = period * 1000.0, uncertainty = seconds(route.q, period) and route.q or nil,
+-- Stable identities let every board use the same display-only estimate.
+-- Standalone.Predict reads the current clock on each sample, including
+-- across a rollover. These records never go through Ledger or Sync.
+local estimates = {}
+for id, path in pairs(ns.Paths) do
+    estimates[id] = {
+        source = "Server clock", verified = false, period = path.period,
+        -- The published error bounds predate the 1.60.2 ferry paths.
+        uncertainty = not path.revised and uncertainty[id] or nil,
     }
-    return cache[id]
 end
 
-function OneForAll.Predict(key, record, server)
-    local origin = ns.Standalone.ClockOrigin(server)
-    return ns.Standalone.Countdown(record, record.stops[key], origin, server)
+function ServerClock.Get(id)
+    return estimates[id]
 end
 
-function OneForAll.Status()
-    if not timetable() then return end
+function ServerClock.Status()
     local count = 0
-    for id in pairs(routes) do
-        local record = ns.Standalone.Record(id)
-        if record and record.source == "OneForAll" then count = count + 1 end
+    for id, estimate in pairs(estimates) do
+        if ns.Standalone.Record(id) == estimate then count = count + 1 end
     end
-    return string.format("OneForAll %d estimate%s", count, count == 1 and "" or "s")
+    return string.format("Server clock %d estimate%s", count, count == 1 and "" or "s")
 end

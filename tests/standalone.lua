@@ -11,13 +11,14 @@ local function read(previous)
     return standalone.Read(previous or {}, now)
 end
 ledger.Open(db, "Realm")
-assert(read()[line .. "a"].state.text == "Waiting for timing")
-assert(ledger.Observe(boat, now * 1000.0 - 233741))
+local estimate = read()[line .. "a"]
+assert(estimate.record.source == "Server clock" and estimate.state.text:find("~") and not ledger.Get(boat))
+assert(ledger.Observe(boat, now * 1000.0 - 233731))
 local entry = ledger.Get(boat)
-assert(entry.source == "local" and entry.epochMs >= 0 and entry.epochMs < 350818)
+assert(entry.source == "local" and entry.epochMs >= 0 and entry.epochMs < 350822.35)
 local active = read()
-assert(active[line .. "a"].state.text == "Board now · Leaves in 1:01")
-for i = 1, 61 do
+assert(active[line .. "a"].state.text == "Board now · Leaves in 1:00")
+for i = 1, 60 do
     now = now + 1
     active = read(active)
 end
@@ -30,7 +31,7 @@ assert(not next(read(active)))
 x, y, continent = -985.3, -3796.6, 1
 local other = read(active)[line .. "b"]
 assert(other.destination == "Booty Bay" and other.state.phase ~= "departed")
-assert(ledger.Observe(boat, now * 1000.0 - 66861))
+assert(ledger.Observe(boat, now * 1000.0 - 66858))
 local boarded = read()
 assert(boarded[line .. "b"].state.phase == "boarding")
 assert(ledger.Observe(boat, now * 1000.0 - 150000))
@@ -63,7 +64,7 @@ assert(ledger.Get(boat).verified and ledger.Get(boat).epochMs == 0)
 now = now + 1
 assert(not ledger.Receive(boat, 190000, now, "Chris", "YELL", "3456"))
 assert(ledger.Receive(boat, (now - 3) * 1000.0, now, "Guild", "GUILD", "3456"))
-assert(ledger.Get(boat).verified and ledger.Get(boat).epochMs == ((now - 3) * 1000.0) % 350818)
+assert(ledger.Get(boat).verified and ledger.Get(boat).epochMs == ((now - 3) * 1000.0) % 350822.35)
 assert(not ledger.Receive(boat, 1000000000, now, "Ben", "GUILD", "1111"))
 assert(not ledger.Receive(boat, 0, now + 1, "Ben", "GUILD", "1111"))
 assert(not ledger.Receive(boat, 0, now - 7200, "Ben", "GUILD", "1111"))
@@ -74,7 +75,8 @@ assert(not ledger.Observe(boat, math.huge))
 assert(ledger.Observe(boat, 0))
 assert(ledger.Get(boat).source == "local")
 for key in pairs(db.AnotherRealm[boat]) do
-    assert(key == "source" or key == "verified" or key == "epochMs" or key == "seenAt" or key == "tier")
+    assert(key == "source" or key == "verified" or key == "epochMs" or key == "seenAt" or key == "tier"
+        or key == "periodMs" or key == "calibration")
 end
 
 -- Verify each departure and exact time boundaries, including one-way legs
@@ -117,7 +119,7 @@ assert((mulgore.arrival - zephras.departure) % sky.period == 155110)
 local windshapers, plateau = ns.Routes.ByCreature[275270], ns.Routes.ByCreature[262502]
 assert(windshapers == "airship-zephras-mulgore:a" and plateau == "airship-zephras-mulgore:b")
 x, y, continent, faction = 1974.3, 1001.6, 2991, "Horde"
-assert(read()[windshapers].state.phase == "unknown")
+assert(read()[windshapers].state.unconfirmed and not ledger.Get("path-11457"))
 assert(ledger.Observe("path-11457", now * 1000.0 - zephras.arrival - 1000))
 local island = read()
 assert(island[windshapers].destination == "Mulgore" and island[windshapers].state.seconds == 60)
@@ -150,7 +152,7 @@ assert(read(mainland)[plateau].state.text == "Board now · Leaves in 1:00")
 x, y, continent, faction = -986, -555.41, 0, "Alliance"
 local southshore = assert(ns.Routes.ByCreature[276316])
 assert(southshore == "boat-southshore-auberdine:a")
-assert(ledger.Observe("path-11167", now * 1000.0 - 265621))
+assert(ledger.Observe("path-11167", now * 1000.0 - 265665))
 local raul = assert(read()[southshore])
 assert(raul.destination == "Auberdine" and raul.state.text == "Board now · Leaves in 0:40")
 
@@ -179,7 +181,7 @@ x, y, continent, faction = 6494.53, 801.78, 1, "Alliance"
 local harbor = read()
 local order = ns.Routes.BoardKeys(12656)
 assert(#order == 3 and harbor[order[2]].state.age == 7 * 86400 and harbor[order[2]].state.seconds)
-assert(harbor[order[1]].state.phase == "unknown" and harbor[order[3]].state.phase == "unknown")
+assert(harbor[order[1]].state.unconfirmed and harbor[order[3]].state.unconfirmed)
 -- All three should still be active on the town approach, beyond the
 -- normal pier scan radius for the west boat, regardless of player faction.
 y = y - 80

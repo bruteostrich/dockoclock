@@ -135,12 +135,15 @@ assert(stats.channels.YELL.lastApiFailure.code == 3 and not stats.channels.GUILD
 for _, word in ipairs({"guild", "battle.net", "nearby", "confirmed", "tentative", "malformed", "orgrimmar"}) do
     assert(report:find(word, 1, true), word)
 end
--- A matching refresh updates the confirmation count even when it does
--- not merit a relay. The ledger preserves the original record identity.
+-- A matching refresh updates the confirmation count and translates the
+-- wire offset at the new timestamp without a new relay.
 local previous = ns.Ledger.Get("path-241")
 advance(1200)
 fire("CHAT_MSG_ADDON", "VYF1", "~RS|ttl=0|d=241:70:0:beef", "GUILD", "TestVisitor")
-assert(ns.Ledger.Get("path-241") == previous and previous.seenAt == now)
+local refreshed = ns.Ledger.Get("path-241")
+local boat = ns.Paths["path-241"]
+assert(refreshed.verified and refreshed.seenAt == now and refreshed.source == previous.source)
+assert(refreshed.epochMs == ns.Ledger.Rebase(boat.vyf, boat, 70000, now))
 assert(stats.channels.GUILD.confirmed == 3 and stats.lastAccepted.verified)
 SlashCmdList.DOCKOCLOCK("sync off")
 fire("CHAT_MSG_ADDON", "VYF1", request, "GUILD", "TestVisitor")
@@ -155,7 +158,7 @@ ns = login()
 stats = DockOClockDB.sharingStats
 assert(stats.since == now and not stats.lastAccepted)
 assert(not stats.channels.GUILD or (stats.channels.GUILD.confirmed or 0) == 0)
-assert(ns.Ledger.Get("path-285").epochMs == 22000 and ns.Ledger.Get("path-11391").source == "local")
+assert(ns.Ledger.Get("path-285").epochMs == before.epochMs and ns.Ledger.Get("path-11391").source == "local")
 assert(not ns.Sync.Enabled())
 
 -- If Voyager takes over, a received packet is not a standalone success.

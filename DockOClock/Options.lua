@@ -7,7 +7,7 @@ local DEFAULT_X, DEFAULT_Y, MAX_COORD = 0, 52, 99999
 local SIGN_ROWS, SIGN_TOP, SIGN_PITCH = 5, 440, 28
 local SIGN_HEADER = SIGN_TOP - 50
 local visibilityKeys = {
-    dockmasters = "showDockmasters", screen = "showDockBoard",
+    dockmasters = "showDockmasters", captains = "showCaptains", screen = "showDockBoard",
     map = "showMapBoards", factions = "showAllFactions",
 }
 
@@ -118,6 +118,20 @@ local function hideHelp(self)
     if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
 end
 
+local function tooltip(control, caption, help)
+    local function show(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(caption or self:GetText(), 1, 0.82, 0)
+        GameTooltip:AddLine(help, 1, 1, 1, true)
+        GameTooltip:Show()
+    end
+    control:SetScript("OnEnter", show)
+    control:SetScript("OnLeave", hideHelp)
+    control:SetScript("OnHide", hideHelp)
+    return show
+end
+
 local function build(panel)
     local syncing = false
     local function text(y, caption, font, left)
@@ -143,17 +157,7 @@ local function build(panel)
                 Options.Change(key, self:GetChecked() and "on" or "off")
             end
         end)
-        if help then
-            check:SetScript("OnEnter", function(self)
-                if not GameTooltip then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(caption, 1, 0.82, 0)
-                GameTooltip:AddLine(help, 1, 1, 1, true)
-                GameTooltip:Show()
-            end)
-            check:SetScript("OnLeave", hideHelp)
-            check:SetScript("OnHide", hideHelp)
-        end
+        if help then tooltip(check, caption, help) end
         return check
     end
     local function action(x, y, w, caption, onClick)
@@ -208,19 +212,21 @@ local function build(panel)
     end
 
     text(18, "Dock O’Clock", "GameFontNormalLarge")
-    text(21, "Settings are saved for this character.", "GameFontHighlightSmall", 172)
-    local dockmasters = checkbox("dockmasters", 16, 40, "Dockmaster boards", 188,
-        "Attach boards to visible NPC nameplates, including your custom signs. Use /doclock dockmasters on or off.")
-    local screen = checkbox("screen", 212, 40, "Screen board", 144,
+    local plateNote = text(21, "", "GameFontHighlightSmall", 158)
+    local dockmasters = checkbox("dockmasters", 16, 40, "Dockmaster boards", 154,
+        "Check Dockmaster boards to show timers and custom signs above NPCs. A visible nameplate is required. A floating name alone isn’t enough. If friendly NPC nameplates are off, click “Enable friendly NPC nameplates”.\n\n/doclock dockmasters on or off")
+    local captains = checkbox("captains", 173, 40, "Captain boards", 131,
+        "Show the next destination above a ship’s captain. The timer counts down to departure while docked and arrival while sailing. A visible nameplate is required. To add another captain, target them aboard a docked ship and type /doclock captain.\n\n/doclock captains on or off")
+    local screen = checkbox("screen", 307, 40, "Screen board", 118,
         "Show nearby transports even when no dockmaster is visible. Use /doclock screen on or off. Screen position moves the whole row. Negative X moves left, positive X moves right and Y measures down from the top.")
-    local map = checkbox("map", 364, 40, "Map boards", 136,
-        "Show departure countdowns beside ports on the world map. Green means boarding. A ~ marks an estimate. Use /doclock map on or off. Adjust Map board size below or type /doclock map 85 for 85%.")
-    local factions = checkbox("factions", 508, 40, "All factions", 136,
-        "Include opposing-faction routes on dockmaster, screen and map boards. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
+    local map = checkbox("map", 428, 40, "Map boards", 106,
+        "Show departure timers beside ports on the world map. Hover over a timer for the route, docking time and timing source. Green means boarding. A ~ marks an estimate. Use /doclock map on or off. Adjust Map board size below or type /doclock map 85 for 85%.")
+    local factions = checkbox("factions", 537, 40, "All factions", 107,
+        "Include opposing-faction routes on dockmaster, captain, screen and map boards. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
     -- The four size tracks share one pair of range labels below the last row.
     local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 74,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Overhead board size", 101,
+    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Dockmaster board size", 101,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
     local screenSize = slider("DockOClockScreenScaleSlider", "screen", "Screen board size", 128,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
@@ -348,11 +354,11 @@ local function build(panel)
             end
             if sign then
                 local pier = sign.pier or signs.SentinelPier(sign)
-                local scope = pier and (pier .. " pier") or (sign.all == true and "every one" or "this one")
+                local scope = sign.captain and "captain" or pier and (pier .. " pier") or (sign.all == true and "every one" or "this one")
                 local who = (sign.name or ("NPC " .. sign.npc)) .. " · " .. scope
                 if sign.zone then who = who .. " · " .. sign.zone end
                 r.who:SetText(who)
-                r.stop:SetText(signs.StopText(sign.stop))
+                r.stop:SetText(signs.RouteText(sign))
             end
         end
         if #list == 0 then
@@ -364,11 +370,42 @@ local function build(panel)
             or "Use < and > to change a sign's stop. Signs are saved for this character.")
     end
 
+    local plateStatus, showPlateHelp
+    local function updatePlateButton(button)
+        local status = ns.Plates.FriendlyNPCStatus()
+        plateStatus = status
+        button:SetEnabled(status == "on" or status == "off")
+        button:SetText(status == "on" and "Disable friendly NPC nameplates"
+            or status == "off" and "Enable friendly NPC nameplates"
+            or "NPC nameplates unavailable")
+        if GameTooltip and GameTooltip:IsOwned(button) and GameTooltip:IsShown() then
+            showPlateHelp(button)
+        end
+        plateNote:SetText("Dockmaster & Captain boards need nameplates.")
+        return status
+    end
+    local plateButton = action(416, 12, 228, "", function(self)
+        if InCombatLockdown and InCombatLockdown() then
+            plateNote:SetText("|cffff6565Try again after combat.|r")
+            return
+        end
+        -- Honor the action the player saw even if WoW changed the setting
+        -- before the panel received CVAR_UPDATE.
+        local desired = plateStatus == "off" and "on" or "off"
+        ns.Plates.SetFriendlyNPCs(desired == "on")
+        if updatePlateButton(self) ~= desired then
+            plateNote:SetText("|cffff6565WoW couldn’t change nameplates.|r")
+        end
+    end)
+    showPlateHelp = tooltip(plateButton, nil,
+        "Turns WoW’s nameplates on or off for all friendly NPCs. Your choice stays in effect after you leave the dock. Turning them off hides Dockmaster boards and Captain boards above friendly NPCs. Screen and map boards still work.")
+
     refresh = function(resetFields)
         syncing = true
         local enabled = db.sound ~= "off"
         local audible = enabled and db.volume > 0
         dockmasters:SetChecked(db.showDockmasters)
+        captains:SetChecked(db.showCaptains)
         screen:SetChecked(db.showDockBoard)
         map:SetChecked(db.showMapBoards)
         factions:SetChecked(db.showAllFactions)
@@ -394,9 +431,21 @@ local function build(panel)
         showSigns()
         syncing = false
     end
-    panel:SetScript("OnShow", function() refresh(true) end)
-    panel:SetScript("OnHide", function() ns.Audio.Preview(nil) end)
-    refresh(true)
+    local function showPanel()
+        panel:RegisterEvent("CVAR_UPDATE")
+        updatePlateButton(plateButton)
+        refresh(true)
+    end
+    panel:SetScript("OnEvent", function()
+        -- Unrelated game settings must not clear a failed click's message.
+        if ns.Plates.FriendlyNPCStatus() ~= plateStatus then updatePlateButton(plateButton) end
+    end)
+    panel:SetScript("OnShow", showPanel)
+    panel:SetScript("OnHide", function()
+        panel:UnregisterEvent("CVAR_UPDATE")
+        ns.Audio.Preview(nil)
+    end)
+    showPanel()
 end
 
 local function register()

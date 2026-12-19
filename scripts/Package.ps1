@@ -5,7 +5,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $addon = Join-Path $root 'DockOClock'
 $toc = Get-Content -LiteralPath (Join-Path $addon 'DockOClock.toc') -Encoding UTF8
-if ($toc -notcontains '## Interface: 16001') { throw 'Expected interface 16001' }
+$interfaces = [ordered]@{ '1.60.1' = 16001; '1.60.2' = 16002 }
+$expected = '## Interface: ' + ($interfaces.Values -join ', ')
+$headers = @($toc -match '^##\s*Interface:')
+if ($headers.Count -ne 1 -or $headers[0] -cne $expected) { throw "Expected $expected" }
 
 if (-not $ClientExe -and ${env:ProgramFiles(x86)}) {
     $usual = Join-Path ${env:ProgramFiles(x86)} 'World of Warcraft\_forever_\Wow.exe'
@@ -13,8 +16,10 @@ if (-not $ClientExe -and ${env:ProgramFiles(x86)}) {
 }
 if ($ClientExe) {
     $version = (Get-Item -LiteralPath $ClientExe).VersionInfo.FileVersion
-    if ($version -notmatch '^1\.60\.1(\.|$)') { throw "Review client version $version before packaging" }
-    Write-Output "Checked Forever client $version against interface 16001"
+    if ($version -notmatch '^(\d+\.\d+\.\d+)(?:\.\d+)?$' -or -not $interfaces.Contains($Matches[1])) {
+        throw "Review client version $version before packaging"
+    }
+    Write-Output "Checked Forever client $version against interface $($interfaces[$Matches[1]])"
 } else {
     Write-Warning 'No local Forever client found. Verify the target build before installing.'
 }

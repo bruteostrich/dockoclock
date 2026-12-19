@@ -6,6 +6,7 @@ ns.Plates = Plates
 -- ownership on each refresh. Labels belong to stops so one attendant
 -- can carry multiple boards, but a second token cannot duplicate them.
 local tokens, labels, pool = {}, {}, {}
+local captainUnits = {}
 local reasons = {}
 local sizeDriver, view = nil, { sample = 0 }
 -- A dock stays active well beyond nameplate range. Track each attendant
@@ -95,7 +96,38 @@ function Plates.Removed(unit)
     unit = plateToken(unit)
     if not unit then return end
     tokens[unit] = nil
+    captainUnits[unit] = nil
     releaseUnit(unit)
+end
+
+-- Discover captains on plate events and normal dock scans. A ship can
+-- leave every dock radius, so keep its plate until WoW removes the unit.
+local function trackCaptain(unit)
+    if not ns.Signs then return end
+    local id = Plates.CreatureID(unit)
+    if not id then
+        -- An add event at sea can arrive before the NPC ID. Give new
+        -- tokens three more reads, keeping known captains through combat.
+        local tries = captainUnits[unit] or 0
+        if tries ~= true then captainUnits[unit] = tries < 3 and tries + 1 or nil end
+        return
+    end
+    local path, key = ns.Signs.Captain(id)
+    captainUnits[unit] = path and true or nil
+    return path, key
+end
+
+function Plates.CaptainRows()
+    if not next(captainUnits) then return end
+    local rows, now, server
+    for unit in pairs(captainUnits) do
+        local path, key = trackCaptain(unit)
+        if path then
+            if not rows then rows, now, server = {}, GetTime(), GetServerTime() end
+            rows[key] = ns.Standalone.CaptainRow(path, now, server)
+        end
+    end
+    return rows
 end
 
 function Plates.Added(unit)
@@ -103,6 +135,7 @@ function Plates.Added(unit)
     if not unit then return end
     releaseUnit(unit)
     tokens[unit] = true
+    return trackCaptain(unit)
 end
 
 function Plates.Reset()
@@ -159,7 +192,10 @@ end
 local function remember(plate)
     if not accessible(plate) then return end
     local unit = plateToken(owner(plate))
-    if unit and not tokens[unit] then tokens[unit] = true end
+    if unit then
+        if not tokens[unit] then tokens[unit] = true end
+        trackCaptain(unit)
+    end
 end
 
 -- Skin addons can finish binding their unit after the add event or reload.
@@ -376,7 +412,7 @@ local function visibleVisit(key, stop, attaching, position)
     -- New polls give us new stop records. Skip unrelated nameplate events.
     if not attaching and visit and visit.sample == stop then return visit, false end
     local restore = attaching and visit ~= nil
-    if stop.tramInside or (ns.Signs and ns.Signs.StopOf(key)) then
+    if stop.captain or stop.tramInside or (ns.Signs and ns.Signs.StopOf(key)) then
         visit = visit or { source = "sign" }
         if attaching and visit.peak and visit.peak >= MIN_WALK_OUT then
             local yards = displacement(visit, position)
@@ -543,12 +579,15 @@ function Plates.Render(active, offset, percent, screenFixed, screen)
                         if not stack then
                             -- The same creature ID is used at several posts. Size only
                             -- the chosen guard's stack from its location this render.
-                            local point = guid and guid == sentinelGUID and sentinelPoint
-                                or ns.Routes.BillboardPosition(id)
-                                or (ns.Signs and ns.Signs.BoardPosition(keys, position))
+                            local point
+                            if not stop.captain then
+                                point = guid and guid == sentinelGUID and sentinelPoint
+                                    or ns.Routes.BillboardPosition(id)
+                                    or (ns.Signs and ns.Signs.BoardPosition(keys, position))
+                            end
                             stack, sampled = newStack(plate, point, offset, scale, screenFixed, sampled)
                         end
-                        local silent = screen and stopFor(screen, key) ~= nil
+                        local silent = screen and stopFor(screen, stop.dockKey or key) ~= nil
                         painted, visible = pcall(show, unit, plate, key, stop, y, stack, position, silent)
                     end
                     if painted and visible then
@@ -606,6 +645,21 @@ local function option(name)
         end
     end
     return "?"
+end
+
+local FRIENDLY_NPCS = "nameplateShowFriendlyNpcs"
+
+function Plates.FriendlyNPCStatus()
+    return option(FRIENDLY_NPCS)
+end
+
+-- Only the explicit Settings button calls this. WoW can reject a write
+-- without raising an error, so the panel reads the setting back afterwards.
+function Plates.SetFriendlyNPCs(enabled)
+    local set = C_CVar and C_CVar.SetCVar or SetCVar
+    if set and Plates.FriendlyNPCStatus() == (enabled and "off" or "on") then
+        pcall(set, FRIENDLY_NPCS, enabled and "1" or "0")
+    end
 end
 
 -- The target can be one of several identical NPCs. Resolve its own plate
@@ -670,5 +724,5 @@ function Plates.Describe(id, active)
         end
     end
     return string.format("%s · NPC plates %s · always show %s", reason or "target a shipmaster",
-        option("nameplateShowFriendlyNpcs"), option("nameplateShowAll"))
+        Plates.FriendlyNPCStatus(), option("nameplateShowAll"))
 end

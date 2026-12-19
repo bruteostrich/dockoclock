@@ -228,14 +228,14 @@ function Display.ResetFields(label)
     end
 end
 
-local function words(state)
+local function words(state, captain)
     if not state.seconds then return "NO TIMING ", "--:--", gray end
     local secs = state.seconds
     local clock = string.format("%02d:%02d", math.floor(secs/60), secs%60)
     if state.unconfirmed then
         return state.phase == "boarding" and "LEAVES IN " or "ARRIVES IN", "~" .. clock, gray
     end
-    if state.phase == "boarding" then return "BOARD NOW ", clock, green end
+    if state.phase == "boarding" then return captain and "LEAVES IN " or "BOARD NOW ", clock, green end
     if state.phase == "departed" then return "DEPARTED  ", clock, red end
     return "ARRIVES IN", clock, gold
 end
@@ -377,7 +377,7 @@ function Display.Update(label, destination, state, returning, stop)
     -- without restarting the opening roll when another train takes over.
     if layout then tramSignals(label, stop.tramSide, state) end
     local title = layout and "" or destinationText(state.tramTitle or destination)
-    local status, clock, color = words(state)
+    local status, clock, color = words(state, stop and stop.captain and not label.demoAt)
     -- A track change is a regular roll on the existing city board.
     local retitle = title ~= label.destination.text
     local opening = retitle and (not state.tramTitle or not label.destination.text)

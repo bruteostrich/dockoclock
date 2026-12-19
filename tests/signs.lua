@@ -152,3 +152,57 @@ db.signs[2].anchor = spot
 signs.Init(db)
 assert(not db.signs[1].anchor and not db.signs[2].anchor)
 UnitPosition, ns.WorldLandmarks = savedUnitPosition, savedLandmarks
+
+-- Captain bindings follow the route across spawns. They never save the
+-- pier as a fixed position or add a duplicate stationary timer.
+do
+    local store, target = {}, { id = 994441, name = "Test Sailor" }
+    signs.Init(store)
+    local pos
+    function UnitPosition(unit)
+        if unit == "player" and pos then return pos.dockX, pos.dockY, 0, pos.map end
+    end
+    assert(signs.Captain(280602) == "path-293")
+    assert(signs.PlaceCaptain(target, ""):find("docked"))
+    assert(signs.PlaceCaptain({id=280602}, "Southshore"):find("built-in", 1, true))
+    assert(#store.signs == 0)
+    pos = ns.Paths["path-11616"].stops[1]
+    assert(signs.PlaceCaptain(target, ""):find("Stormwind Harbor"))
+    assert(signs.Captain(target.id) == "path-11616" and #signs.StopKeys() == 0)
+    assert(not store.signs[1].anchor and store.signs[1].all)
+    signs.Init(store)
+    local route, k = signs.Captain(target.id)
+    assert(route == "path-11616" and signs.Keys(target.id, nil, nil, token)[1] == k)
+    signs.PlaceCaptain(target, "Southshore")
+    assert(#store.signs == 1 and signs.Captain(target.id) == "path-11167")
+    assert(signs.RouteText(store.signs[1]):find("Auberdine"))
+    signs.Step(1, 1)
+    assert(signs.Captain(target.id) ~= "path-11167")
+    signs.Remove(1)
+    assert(not signs.Captain(target.id) and signs.Captain(280602) == "path-293")
+end
+
+-- A previous captain binding and the built-in route share one board.
+-- Clearing custom signs leaves the default in place for the whole circuit.
+local function checkDefaultCaptain(npc, path, stop)
+    local store = { signs = {
+        { id = 1, npc = npc, captain = true, all = true, stop = stop },
+    } }
+    signs.Init(store)
+    local function checkBoard()
+        local route, key = signs.Captain(npc)
+        local keys = signs.Keys(npc, nil, nil, token)
+        assert(route == path and #keys == 1 and keys[1] == key)
+        assert(signs.PlaceCaptain({id=npc}, ""):find("built-in", 1, true))
+        assert(#signs.StopKeys() == 0)
+    end
+    checkBoard()
+    assert(#store.signs == 1)
+    signs.Clear()
+    checkBoard()
+    signs.Init({})
+    checkBoard()
+end
+checkDefaultCaptain(280528, "path-11167", "boat-menethil-southshore:a")
+checkDefaultCaptain(280602, "path-293", "boat-auberdine-ruttheran:a")
+checkDefaultCaptain(280604, "path-11616", "boat-stormwind-auberdine:b")

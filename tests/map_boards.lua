@@ -2,6 +2,8 @@ local ns = ...
 local boards, server, now = ns.MapBoards, 1797350400, 0
 local db = {showMapBoards = true, showAllFactions = true, showDockBoard = false}
 local layer, requests, snapshots, fields = nil, 0, 0, {}
+local detail, pointer, focus, clipped, screenTop
+local id, scale, instance = 1444, 1, 1
 function GetServerTime() return server end
 function GetTime() return now end
 function UnitFactionGroup() return "Alliance" end
@@ -18,7 +20,9 @@ local function region()
         SetAllPoints = noop, ClearAllPoints = noop, SetTextColor = noop,
         SetStartPoint = noop, SetEndPoint = noop, SetThickness = noop,
     }
-    function item:SetPoint(point, relative, anchor, x, y) self.x, self.y = x, - (y or 0) end
+    function item:SetPoint(point, relative, anchor, x, y)
+        self.point, self.relative, self.x, self.y = point, relative, x, - (y or 0)
+    end
     function item:SetSize(w, h) self.w, self.h = w, h end
     function item:SetText(text) self.text = text end
     function item:GetStringWidth() return #self.text * 6 end
@@ -30,17 +34,31 @@ local function region()
     return item
 end
 local canvas = {w = 900, h = 600, shown = false}
+UIParent = {GetEffectiveScale = function() return 1 end, GetHeight = function() return 900 end}
+local scroll = { IsMouseOver = function() return not clipped end }
+function canvas:GetParent() return scroll end
+function GetMouseFoci() return {focus or canvas} end
 function canvas:GetWidth() return self.w end
 function canvas:GetHeight() return self.h end
 function canvas:GetFrameLevel() return 3 end
 function CreateFrame(kind, _, parent)
-    assert(kind == "Frame" and (parent == canvas or parent == layer))
+    assert(kind == "Frame" and (parent == canvas or parent == layer or parent == UIParent))
     local f = region()
     if parent == canvas then assert(not layer); layer = f end
-    f.CreateTexture, f.CreateFontString, f.CreateLine = region, region, region
+    if parent == UIParent then assert(not detail, "reuse one hover panel"); detail = f end
+    f.CreateTexture, f.CreateLine = region, region
+    function f:CreateFontString()
+        assert(self == detail, "resting map timers should have no labels")
+        return region()
+    end
     function f:SetFrameLevel(level) assert(level > 2002) end
+    function f:SetFrameStrata(strata) assert(strata == "TOOLTIP") end
+    function f:SetClampedToScreen(value) assert(value) end
     function f:SetScript(event, callback) self[event] = callback end
     function f:EnableMouse(value) assert(value == false) end
+    function f:IsMouseOver() return self == pointer end
+    function f:GetTop() return screenTop or 350 end
+    function f:GetEffectiveScale() return self.scale * scale end
     function f:SetScale(value) self.scale = value end
     function f:IsVisible() return self.shown and canvas.shown and layer.shown end
     return f
@@ -62,6 +80,7 @@ local function checkLayout(n)
     for _, a in pairs(fields) do
         local f = a.frame
         if f:IsVisible() then
+            assert(f.w == 58 and f.h == 20 and not f.OnEnter and not f.OnLeave)
             assert(f.x >= 0 and f.y >= 0 and (f.x+f.w)*f.scale <= canvas.w and (f.y+f.h)*f.scale <= canvas.h)
             for _, b in pairs(fields) do
                 local g = b.frame
@@ -77,8 +96,8 @@ end
 -- The map can load after login. No remote reads or pins while closed.
 boards.Refresh(db, server)
 assert(not layer)
-local id, scale, instance = 1444, 1, 1
 WorldMapFrame = {
+    ScrollContainer = scroll,
     GetCanvas = function() return canvas end, GetMapID = function() return id end,
     GetCanvasScale = function() return scale end,
 }
@@ -98,13 +117,43 @@ canvas.shown = true
 layer:OnUpdate(0)
 checkLayout(2)
 local ferry = fields["boat-feathermoon:a"]
-assert(ferry.clock.text == "--:--" and ferry.tilde.text == "")
+-- Both ends of the ferry have a server-clock estimate before the first
+-- ride. Its boarding window at Feathermoon crosses the cycle boundary.
+assert(ferry.clock.text == "01:30" and ferry.tilde.text == "~")
+assert(fields["boat-feathermoon:b"].clock.text == "03:30")
+assert(not ns.Ledger.Get("path-303"))
 local function checkMarker()
     local f = ferry.frame
     assert(math.abs((f.x + ferry.dot.x)*f.scale - canvas.w*(5500-3286.6)/7100) < .001)
     assert(math.abs((f.y + ferry.dot.y)*f.scale - canvas.h*(4197.3-2200)/4700) < .001)
 end
 checkMarker()
+-- Hover has its own read-only panel. Native tooltips, map clicks and
+-- distant pins stay untouched, and the hovered card never moves.
+local firstX, firstY = ferry.frame.x, ferry.frame.y
+assert(not detail and ferry.clock[1].x == 12)
+GameTooltip = setmetatable({}, { __index = unexpected })
+pointer = ferry.frame
+layer:OnUpdate(.01)
+assert(detail.shown and detail.relative == pointer and detail.point == "BOTTOM")
+assert(detail.route.text == "Feathermoon Stronghold to The Forgotten Coast")
+assert(detail.times.text:find("Docks in ", 1, true) and detail.times.text:find("Departs in 1:30", 1, true))
+assert(detail.source.text == "Boat · Server clock estimate (±10s)")
+assert(ferry.frame.x == firstX and ferry.frame.y == firstY and snapshots == 1)
+focus = { GetParent = function() return nil end }
+layer:OnUpdate(.01)
+assert(not detail.shown, "hover through another window")
+focus, clipped = nil, true
+layer:OnUpdate(.01)
+assert(not detail.shown, "clipped timer still responds")
+clipped, screenTop, pointer = false, 890, fields["boat-feathermoon:b"].frame
+layer:OnUpdate(.01)
+assert(detail.shown and detail.relative == pointer and detail.point == "TOP")
+assert(detail.route.text == "The Forgotten Coast to Feathermoon Stronghold")
+assert(detail.times.text:find("Departs in 3:30", 1, true))
+screenTop, pointer = nil, nil
+layer:OnUpdate(.01)
+assert(not detail.shown)
 scale = 2
 layer:OnUpdate(.01)
 assert(ferry.frame.scale == .5 and requests == 2)
@@ -122,19 +171,25 @@ end
 
 -- New timings arrive even while looking at a remote map. Both docks
 -- share the station's departure clock, without playing a nearby roll.
+pointer = ferry.frame
+layer:OnUpdate(.01)
 assert(ns.Ledger.Observe("path-303", server * 1000.0 - 12))
 boards.Refresh(db, server)
-assert(ferry.clock.text == "00:30" and ferry.clock.color[2] > ferry.clock.color[1])
+assert(detail.shown and detail.times.text == "Boarding  ·  Departs in 0:30")
+assert(detail.source.text == "Boat · Local observation" and ferry.clock[1].x == 8)
+assert(ferry.clock.text == "00:30" and ferry.tilde.text == "" and ferry.clock.color[2] > ferry.clock.color[1])
 assert(fields["boat-feathermoon:b"].clock.text == "02:31")
 now, server = 1, server + 1
 boards.Refresh(db, server)
 assert(ferry.clock.text == "00:29" and next(ferry.active))
+assert(detail.times.text == "Boarding  ·  Departs in 0:29")
 now = 1.2
 layer:OnUpdate(.2)
 assert(not next(ferry.active) and snapshots == 1)
 ns.Ledger.Get("path-303").verified = false
 boards.Refresh(db, server)
 assert(ferry.tilde.text == "~")
+assert(ferry.clock[1].x == 12 and detail.source.text:find("estimate", 1, true))
 
 -- Check crowded piers, different continents, the two island map IDs,
 -- a faction filter change and an unsupported projection.
@@ -142,7 +197,8 @@ scale, id = 1, 1439
 db.mapScale = 150
 layer:OnUpdate(.02)
 checkLayout(3)
-assert(not ferry.frame.shown)
+assert(not ferry.frame.shown and not detail.shown)
+pointer = nil
 canvas.w, canvas.h = 640, 426
 for world = 1, 0, -1 do
     instance, id = world, world == 1 and 1414 or 1415
@@ -183,8 +239,13 @@ assert(failures == 1 and count() == 0)
 C_Map.GetWorldPosFromMapPos = project
 boards.Refresh(db, server)
 checkLayout(2)
+pointer = ferry.frame
+layer:OnUpdate(.01)
+assert(detail.shown)
 db.showMapBoards = false
 boards.Refresh(db, server)
+assert(not detail.shown)
+pointer = nil
 checkLayout(0)
 db.mapScale = 75
 boards.Refresh(db)

@@ -6,8 +6,9 @@ const luaparse = require('luaparse');
 
 process.chdir(path.join(__dirname, '..'));
 const toc = fs.readFileSync('DockOClock/DockOClock.toc', 'utf8');
-assert.match(toc, /^## Interface: 16001\r?$/m);
-assert.match(toc, /^## OptionalDeps: VoyagerForever, NauticusClassicResurrected, OneForAll, QuestieDB\r?$/m);
+const interfaces = toc.split(/\r?\n/).filter(line => /^##\s*Interface:/i.test(line));
+assert.deepEqual(interfaces, ['## Interface: 16001, 16002']);
+assert.match(toc, /^## OptionalDeps: VoyagerForever, NauticusClassicResurrected, QuestieDB\r?$/m);
 assert.match(toc, /^## SavedVariables: DockOClockSightings, DockOClockNauticus\r?$/m);
 assert.match(toc, /^## SavedVariablesPerCharacter: DockOClockDB\r?$/m);
 const version = require('../package.json').version;

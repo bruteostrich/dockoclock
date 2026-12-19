@@ -52,15 +52,15 @@ assert(ledger.Get(id).epochMs == 80000)
 assert(ledger.Receive(id, 160000, now, "B", "PARTY", "2222"))
 assert(ledger.Get(id).epochMs == 160000)
 
--- A matching refresh must not pass local ride priority to a peer. Preserve
--- the calibrated phase and signal an update without triggering a new relay.
+-- A matching refresh must not pass local ride priority to a peer. Correct
+-- small drift without triggering a new relay or a false departure.
 assert(ledger.Observe(id, 50000))
 now = now + 1200
 local original = ledger.Get(id)
 assert(not ledger.Receive(id, 51000, now - 1, "Guild", "GUILD", "1234"))
 local changed, fresh = ledger.Receive(id, 51000, now, "Guild", "GUILD", "1234")
 local record = ledger.Get(id)
-assert(changed and not fresh and record == original and record.epochMs == 50000)
+assert(changed and not fresh and record ~= original and record.epochMs == 51000)
 assert(record.tier == 2 and record.source == "peer" and ledger.Origin(id) == "1234")
 
 -- The first public vote is newer. Give it credit and consume both votes.
@@ -69,10 +69,10 @@ assert(not ledger.Receive(id, 54000, now - 5, "First", "PARTY", "1111"))
 changed, fresh = ledger.Receive(id, 50000, now - 30, "Second", "YELL", "2222")
 record = ledger.Get(id)
 assert(changed and not fresh and record.tier == 3 and record.verified)
-assert(record.epochMs == 50000 and record.seenAt == now - 5 and ledger.Origin(id) == "1111")
+assert(record.epochMs == 54000 and record.seenAt == now - 5 and ledger.Origin(id) == "1111")
 -- 58s would agree with the previous 54s vote, but needs two new votes.
 assert(not ledger.Receive(id, 58000, now, "Third", "PARTY", "3333"))
-assert(ledger.Get(id).epochMs == 50000)
+assert(ledger.Get(id).epochMs == 54000)
 
 -- Peer origin hashes do not persist through reload. An unknown origin
 -- cannot confirm another report or block two known origins from agreeing.

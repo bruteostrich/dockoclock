@@ -8,14 +8,15 @@ function GetServerTime() return now end
 
 -- A saved Zephras ride, sampled 11.382 seconds into its departure.
 local old = { epochMs = 92819, seenAt = 1797547096, tier = 1, source = "local", verified = true }
-local alliance = { epochMs = 92819, seenAt = old.seenAt, tier = 1, source = "local", verified = true }
+local alliance = { epochMs = 92819, seenAt = old.seenAt, tier = 1, source = "local", verified = true,
+    periodMs = ns.Paths[other].period }
 local db = { Harbor = { [id] = old, [other] = alliance } }
 for i = 1, 2 do
     ledger.Open(db, "Harbor")
     local record = assert(ledger.Get(id))
     assert(record.epochMs == 20728 and record.periodMs == 378500)
     assert(record.seenAt == 1797547096 and record.tier == 1 and record.source == "local")
-    assert(ledger.Get(other) == alliance and alliance.epochMs == 92819 and not alliance.periodMs)
+    assert(ledger.Get(other) == alliance and alliance.epochMs == 92819 and alliance.periodMs == 358813.10)
 end
 
 -- Anchor each observed event on its actual server timestamp. This also

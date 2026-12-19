@@ -262,7 +262,8 @@ local function exercise()
     function api:GetRouteState(id) if id == path then return raw end end
     _G.VoyagerForeverAPI = api
     assert(ns.Voyager.Connect(changed))
-    assert(not ns.Ledger.Get(path) and ns.Voyager.Read({}, 1)[a].state.phase == "unknown")
+    local fallback = ns.Voyager.Read({}, 1)[a]
+    assert(not ns.Ledger.Get(path) and fallback.record.source == "Server clock" and fallback.state.unconfirmed)
     raw.periodMs = ns.Paths[path].period
     api.callbacks.FT_CALIBRATED("FT_CALIBRATED", path)
     local ride = assert(ns.Ledger.Get(path))
@@ -310,7 +311,9 @@ local function exercise()
     ns.Ledger.Open({}, "Other")
     raw.verified, raw.trustTier = false, 3
     api.query = function() return 0, 10, true, 3, path, 0 end
-    assert(ns.Voyager.Read({}, 5)[a].state.text == "Leaves in ~0:10")
+    local provisional = ns.Voyager.Read({}, 5)[a]
+    local arrival, departure = ns.Standalone.Predict(a, provisional.record, server)
+    assert(provisional.state.unconfirmed and provisional.state.seconds == (arrival > 0 and arrival or departure))
     raw = nil
     api.query = function() return 68, 83, false end
     server = server + 86400

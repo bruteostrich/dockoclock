@@ -35,8 +35,11 @@ local function client()
     end
     a.Ledger.Open({}, "Realm")
     assert(a.Sync.Start())
-    assert(a.Ledger.Observe(boat, 62000))
-    assert(a.Ledger.Observe(ferry, 93000))
+    -- The replies must encode these exact offsets on Voyager's clock.
+    for id, offset in pairs({[boat] = 62000, [ferry] = 93000}) do
+        local path = ns.Paths[id]
+        assert(a.Ledger.Observe(id, a.Ledger.Rebase(path.vyf, path, offset, now)))
+    end
     a.Sync.Request()
     advance(1)
     for _, box in pairs(sent) do

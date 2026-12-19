@@ -1,5 +1,17 @@
 # Dock O’Clock
 
+## 0.5.1
+
+- **Captain boards** show the next destination, departure time at port and arrival time underway. All three ships at Auberdine have built-in boards, including Captain Undertow’s Menethil Harbor–Southshore–Auberdine circuit. Target another captain while docked and use `/doclock captain` to add them. A separate checkbox controls captain boards.
+- Open `/docklock debug` or `/doclock debug` for copyable reports on your target, calibration, sharing, tram, signs and position. The original chat report is available with `/doclock debug chat`.
+- The **Dockmaster boards** tooltip explains why these timers need a visible nameplate. A separate button in Settings lets you turn WoW’s friendly NPC nameplates on or off.
+- One download now targets Forever 1.60.1 and the 1.60.2 PTR. The Stormwind and Rut’theran ferries automatically use the right path for each client. Their new estimated schedules start fresh while the old rides stay available on 1.60.1.
+- Sharing can recognize a sender by character ID on 1.60.2, even with a hidden name. It retries after a restricted login and checks for Hardcore before exchanging Battle.net timings.
+- World map boards now show just the departure timer. Hover over one for the route, docking and departure times, and timing source.
+- Boats, zeppelins and Skycutters can now refine their circuit lengths from repeated rides and confirmed observations. Use `/doclock calibration` to check progress. The corrections apply to the station, screen, map and dockmaster boards.
+- All 25 trips now have built-in server clock estimates marked with `~`, even without OneForAll. The Mulgore Skycutter keeps its measured 6:18.5 circuit. Saved rides and compatible calibration samples convert automatically on login or reload.
+- Accepted player updates now correct small timing differences as well as larger ones. Shared observations remain compatible with Voyager. Fixed occasional extra seconds at boarding transitions.
+
 ## 0.5.0
 
 ### Station and world map

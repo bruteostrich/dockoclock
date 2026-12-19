@@ -116,7 +116,7 @@ command("set ratchet", "visible")
 local saved = assert(DockOClockDB.worldSign)
 assert(saved.x == x and saved.y == y and saved.z == 0 and saved.map == 0 and saved.angle == heading)
 assert(#addon.Signs.List() == 0 and not next(guids))
-assert(board.frame.shown and board.frame.writes>0 and board.status.text == "NO TIMING ")
+assert(board.frame.shown and board.frame.writes>0 and board.clock.text:find("~", 1, true), board.clock.text)
 assert(board.destination.text == " RATCHET ")
 local anchored = board.frame.x
 command("set nonexistent", "No stop")

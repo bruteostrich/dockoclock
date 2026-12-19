@@ -148,6 +148,10 @@ local function checkTabs(view)
     assert(prefs.boardView == view)
 end
 local station = ns.Station
+-- Suppress the timetable to exercise the station's empty and partial
+-- schedules, including the user's option to show untimed rows.
+local timetable = ns.ServerClock.Get
+ns.ServerClock.Get = function() end
 station.Init(prefs)
 station.SetScale(80)
 ns.Ledger.Open(db, "Harbor")
@@ -187,7 +191,7 @@ station.Refresh()
 step(3.2)
 local rows = readRows()
 assert(#rows == 2 and rows[1]:find("AUBERDINE - WEST",1,true) and rows[1]:find("STORMWIND HARBOR",1,true))
-assert(rows[1]:find("BOARDING 00:42",1,true) and rows[2]:find("SCHEDULED02:50",1,true))
+assert(rows[1]:find("BOARDING 00:42",1,true) and rows[2]:find("SCHEDULED02:49",1,true))
 assert(played[2] == "Tick" and not panel.OnUpdate)
 ns.Audio.SetTickEvery(5)
 for i = 4, 8 do
@@ -240,6 +244,39 @@ assert(table.concat(rows):find("AUBERDINE - NORTH",1,true) and table.concat(rows
 station.Close()
 assert(not panel.visible and not panel.OnUpdate)
 
+-- A clean installation with the built-in timetable starts with all 25
+-- clocks, even when untimed rows are hidden. A single ride replaces
+-- just the two estimates for its route in both views.
+do
+    ns.ServerClock.Get = timetable
+    ns.Ledger.Open({}, "New")
+    station.Toggle()
+    assert(not checkbox.checked)
+    local function estimatesOnBoard(view, expected)
+        step(now + 3)
+        checkTabs(view)
+        assert(caption("25 " .. view .. "  ·  12 routes"))
+        local rows, estimates = readRows(), 0
+        assert(#rows == 25)
+        for _, line in ipairs(rows) do
+            assert(line:find("%d%d:%d%d$"), line)
+            if line:find("~%d%d:%d%d$") then estimates = estimates + 1
+            else assert(line:find("RATCHET", 1, true) and line:find("BOOTY BAY", 1, true), line) end
+        end
+        assert(estimates == expected)
+    end
+    estimatesOnBoard("departures", 25)
+    arrivals:OnClick()
+    estimatesOnBoard("arrivals", 25)
+    assert(ns.Ledger.Observe("path-241", GetServerTime() * 1000.0 - 126858))
+    station.Refresh()
+    estimatesOnBoard("arrivals", 23)
+    departures:OnClick()
+    estimatesOnBoard("departures", 23)
+    station.Close()
+    ns.ServerClock.Get = function() end
+end
+
 -- Start empty and keep the same station open during a ride, a guild
 -- update and a remote Voyager route update without a callback.
 ns.Ledger.Open({}, "Fresh")
@@ -264,7 +301,7 @@ local before = #played
 station.Refresh()
 step(now+1)
 assert(#played == before, "untimed rows must not tick")
-assert(ns.Ledger.Observe("path-11398", GetServerTime()*1000.0-125125))
+assert(ns.Ledger.Observe("path-11398", GetServerTime()*1000.0-125155))
 station.Refresh()
 step(now+3)
 verifyCount(2)
@@ -531,7 +568,7 @@ do
     prefs.showUntimed = false
     station.Init(prefs)
     step(now+5)
-    assert(ns.Ledger.Observe("path-11616", GetServerTime()*1000.0 - 192103))
+    assert(ns.Ledger.Observe("path-11616", GetServerTime()*1000.0 - 191662))
     local start = now
     station.Toggle()
     step(start+3)
@@ -576,3 +613,4 @@ do
     assert(readRows()[1]:find("SCHEDULED01:52",1,true))
     station.Close()
 end
+ns.ServerClock.Get = timetable

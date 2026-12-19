@@ -168,7 +168,7 @@ now = now + 1300
 local changed, fresh = ledger.Receive(boat, 101000, now, "Public", "YELL", "1111")
 assert(not changed, "one public report cannot refresh a trusted record")
 changed, fresh = ledger.Receive(boat, 101000, now, "Guildie", "GUILD", "2222")
-assert(changed and not fresh and ledger.Get(boat).seenAt == now and ledger.Get(boat).epochMs == 100000)
+assert(changed and not fresh and ledger.Get(boat).seenAt == now and ledger.Get(boat).epochMs == 101000)
 assert(ledger.Origin(boat) == "2222")
 -- Old saved records without a tier are read as public, or as our own ride.
 local db = { Realm = { [boat] = { epochMs = 5, seenAt = now, source = "peer", verified = true } } }
@@ -201,7 +201,7 @@ outbox = {}
 echoed.Sync.Tick(start.dockX, start.dockY, start.map)
 assert(echoed.Ledger.Observe(boat, now * 1000.0))
 echoed.Sync.Publish(boat)
-local phase = math.floor(echoed.Ledger.Get(boat).epochMs / 1000 + 0.5)
+local phase = math.floor((now * 1000.0 % ns.Paths[boat].vyf.period) / 1000 + 0.5)
 echoed.Sync.Receive("VYF1", "~RS|ttl=2|d=241:" .. phase .. ":3:aaaa", "YELL", "Relayer")
 advance(200)
 outbox = {}

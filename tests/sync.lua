@@ -1,6 +1,10 @@
 local ns = ...
 local now = 1800000000
 local boat, zeppelin = "path-241", "path-302"
+local function fromWire(id, offset, stamp)
+    local route = ns.Paths[id]
+    return ns.Ledger.Rebase(route.vyf, route, offset, stamp)
+end
 local outbox, jobs, stored, received = {}, {}, {}, {}
 local guild, group, combat, registration = true, "PARTY", false, 0
 
@@ -78,7 +82,7 @@ outbox = {}
 sync.Request(boat)
 advance(1)
 assert(#outbox == 0)
-stored[boat] = { source = "local", seenAt = now, epochMs = 0 }
+stored[boat] = { source = "local", seenAt = now, epochMs = fromWire(boat, 0, now) }
 sync.Publish(boat)
 sync.Publish(boat)
 advance(4)
@@ -94,7 +98,7 @@ local wire = frame("YELL")
 sync = fresh()
 assert(sync.Start())
 assert(sync.Receive("VYF1", wire, "YELL", "Rider-Realm"))
-assert(received[1][1] == boat and received[1][2] == 0 and received[1][3] == now - 179)
+assert(received[1][1] == boat and received[1][2] == fromWire(boat, 0, now - 179) and received[1][3] == now - 179)
 assert(not sync.Receive("VYF1", wire, "YELL", "Rider-Realm"))
 assert(#received == 1 and #outbox == 0)
 local function legacyRide()
@@ -102,9 +106,9 @@ local function legacyRide()
 end
 local remote = "~RS|ttl=3|x=-14250|y=550|d=241:351:4:AbCd+1234,302:1750000000:19:cafe,11457:" .. legacyRide() .. ":0:dead"
 assert(sync.Receive("VYF1", remote, "YELL", "Other"))
-assert(#received == 4 and received[2][1] == boat and received[2][2] == 351000)
+assert(#received == 4 and received[2][1] == boat and received[2][2] == fromWire(boat, 351000, now - 4))
 assert(received[2][4] == "Other" and received[2][5] == "YELL" and received[2][6] == "abcd+1234")
-assert(received[3][1] == zeppelin and received[3][2] == 1750000000000.0)
+assert(received[3][1] == zeppelin and received[3][2] == fromWire(zeppelin, 1750000000000.0, now - 19))
 local expectedRide = (now * 1000.0 - 223390 - 11000) % 378500
 assert(received[4][1] == "path-11457" and math.abs(received[4][2] - expectedRide) <= 500)
 assert(sync.Receive("VYF1", "~RS|ttl=0|d=path-302:48:0:0012", "GUILD", "Member"))
@@ -138,7 +142,7 @@ assert(sync.Receive("VYF1", wire, "GUILD", "Rider-Realm"), "guild may upgrade a 
 sync = fresh()
 assert(sync.Start())
 stored[boat] = { source = "peer", seenAt = now, epochMs = 111111 }
-stored[zeppelin] = { source = "local", seenAt = now - 8, epochMs = 3500 }
+stored[zeppelin] = { source = "local", seenAt = now - 8, epochMs = fromWire(zeppelin, 3500, now - 8) }
 sync.Publish(boat)
 local req = "~RR|v=1.0.3|m=3fff|h=004455"
 sync.Receive("VYF1", req, "GUILD", "Customer")
@@ -164,7 +168,7 @@ assert(#outbox == 0)
 
 sync = fresh()
 assert(sync.Start())
-stored[boat] = { source = "local", seenAt = now, epochMs = 350100 }
+stored[boat] = { source = "local", seenAt = now, epochMs = fromWire(boat, 350100, now) }
 sync.Receive("VYF1", req, "GUILD", "Customer")
 sync.Receive("VYF1", "~RS|ttl=0|d=241:0:10:1111", "GUILD", "Answered")
 advance(5)

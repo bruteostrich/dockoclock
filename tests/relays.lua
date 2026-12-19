@@ -3,6 +3,10 @@
 local ns = ...
 local now, jobs, outbox = 1797350400, {}, {}
 local boat = "path-241"
+local function boatOffset(wire)
+    local path = ns.Paths[boat]
+    return ns.Ledger.Rebase(path.vyf, path, wire, now)
+end
 function GetServerTime() return now end
 function UnitFullName() return "Deckhand", "Realm" end
 function IsInGuild() return true end
@@ -53,10 +57,10 @@ assert(outbox.YELL[1] and outbox.YELL[1].text:match("^~RS|ttl=2|d=241:120:"),
 sync, ledger = client()
 sync.Request(boat)
 advance(10)
-assert(ledger.Observe(boat, 120000))
+assert(ledger.Observe(boat, boatOffset(120000)))
 sync.Publish(boat)
 advance(167)
-assert(ledger.Observe(boat, 121000))
+assert(ledger.Observe(boat, boatOffset(121000)))
 sync.Publish(boat)
 advance(50)
 assert(#outbox.YELL == 2 and outbox.YELL[2].time - outbox.YELL[1].time >= 180,
@@ -76,7 +80,7 @@ for _, code in ipairs({ "11167", "11391", "11398", "11457", "11616", "285", "292
     local epoch = code == "11457" and math.floor((((now-1)*1000.0 - 149436) % 320417) / 1000 + 0.5) or 60
     assert(sync.Receive("VYF1", "~RS|ttl=0|d=" .. code .. ":" .. epoch .. ":1:abcd", "GUILD", "Member" .. code))
 end
-assert(ledger.Observe(boat, 120000))
+assert(ledger.Observe(boat, boatOffset(120000)))
 sync.Publish(boat)
 advance(1200)
 local last
@@ -107,7 +111,7 @@ end
 advance(220)
 assert(#outbox.YELL == 6)
 assert(sync.Receive("VYF1", "~RS|ttl=0|d=302:60:1:abcd,303:60:500:abcd", "GUILD", "Member"))
-assert(ledger.Observe(boat, 120000))
+assert(ledger.Observe(boat, boatOffset(120000)))
 sync.Publish(boat)
 advance(2299)
 assert(#outbox.YELL == 6, "exceeded six public sends in an hour")
@@ -130,7 +134,7 @@ for _, bad in ipairs({ "241:120:2700:beef", "241:471:1:beef" }) do
     assert(#outbox.YELL == 1, "bad public reports suppressed a fresh relay: " .. bad)
 
     sync, ledger = client()
-    assert(ledger.Observe(boat, 120000))
+    assert(ledger.Observe(boat, boatOffset(120000)))
     sync.Receive("VYF1", "~RR|v=1.0.3|m=20|h=000000", "GUILD", "Asker")
     assert(not sync.Receive("VYF1", "~RS|ttl=0|d=" .. bad, "GUILD", "Other"))
     advance(10)
@@ -139,7 +143,7 @@ for _, bad in ipairs({ "241:120:2700:beef", "241:471:1:beef" }) do
     sync, ledger = client()
     local start, finish = ns.Paths[boat].stops[1], ns.Paths[boat].stops[2]
     sync.Tick(start.dockX, start.dockY, start.map)
-    assert(ledger.Observe(boat, 120000))
+    assert(ledger.Observe(boat, boatOffset(120000)))
     sync.Publish(boat)
     advance(200)
     assert(#outbox.YELL == 1)

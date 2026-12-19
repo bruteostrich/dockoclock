@@ -64,22 +64,29 @@ local function fromVoyager(channel)
     ns.Sync.Receive("VYF1", assert(mailbox[channel]), channel, "Sailor-Realm")
     mailbox = {}
 end
+local function closePhase(actual, expected, period)
+    local delta = (actual - expected) % period
+    assert(math.min(delta, period - delta) <= 500.01)
+end
 local boat, tower = "path-241", "path-302"
 ns.Ledger.Open({}, "Realm")
 assert(ns.Sync.Start())
-assert(ns.Ledger.Observe(boat, 76000))
+local leftRatchet = (seconds - 11) * 1000.0
+assert(ns.Ledger.Observe(boat, leftRatchet - 126858))
 ns.Sync.Publish(boat)
 toVoyager("GUILD")
-assert(db[boat].verified and db[boat].epochMs == 76000 and db[boat].tier == 2)
+assert(db[boat].verified and db[boat].tier == 2)
+closePhase(db[boat].epochMs, leftRatchet - 126887, 350818)
 
 -- The VYF1 clock should match Voyager within one second at every stop.
--- The Horde Skycutter has an independent clock for local display.
+-- Corrected routes have an independent clock for local display.
 local hordeSky = "path-11457"
 local comparisons = 0
 for id, path in pairs(ns.Paths) do
     local actual = assert(vf.Data.TransitRoutes[id])
-    local wire = path.vyf or path
+    local wire = assert(path.vyf, id)
     if id == hordeSky then assert(wire.period == 320417 and path.period == 378500) end
+    if id == "path-11616" then assert(wire.period == 247081 and path.period == 246634.89) end
     assert(actual.period == wire.period and actual.kind == path.kind)
     db[id] = db[id] or { epochMs = 24000, seenAt = seconds, verified = true }
     for i, stop in ipairs(path.stops) do
@@ -101,10 +108,13 @@ assert(comparisons == 125)
 
 -- Voyager's real local calibration -> guild packet -> Dock O'Clock.
 db, mailbox, jobs = {}, {}, {}
-vf.Gossip:OnLocalCalibration(tower, 125000, seconds)
+local leftOrgrimmar = (seconds - 11) * 1000.0
+local towerEpoch = (leftOrgrimmar - 109793) % 356284
+vf.Gossip:OnLocalCalibration(tower, towerEpoch, seconds)
 advance(8)
 fromVoyager("GUILD")
-assert(ns.Ledger.Get(tower).epochMs == 125000 and ns.Ledger.Get(tower).verified)
+assert(ns.Ledger.Get(tower).verified)
+closePhase(ns.Ledger.Get(tower).epochMs, leftOrgrimmar - 109775, 356287.20)
 
 -- Dock O'Clock requests all missing routes and consumes Voyager's reply.
 ns.Ledger.Open({}, "Realm")
@@ -115,36 +125,43 @@ advance(1)
 toVoyager("GUILD")
 advance(5)
 fromVoyager("GUILD")
-assert(ns.Ledger.Get(tower).epochMs == 125000)
+closePhase(ns.Ledger.Get(tower).epochMs, leftOrgrimmar - 109775, 356287.20)
 
 -- Voyager asks for missing routes, including the directly observed boat.
 advance(10)
-assert(ns.Ledger.Observe(boat, 181000))
+local leftBay = (seconds - 11) * 1000.0
+assert(ns.Ledger.Observe(boat, leftBay - 293731))
 vf.Gossip:MaybeRequestStale()
 fromVoyager("GUILD")
 advance(5)
 toVoyager("GUILD")
-assert(db[boat] and db[boat].epochMs == 181000 and db[boat].verified)
+assert(db[boat] and db[boat].verified)
+closePhase(db[boat].epochMs, leftBay - 293768, 350818)
 
 -- Nearby, unaffiliated riders exchange estimates without a guild.
 -- Dock O'Clock relays Voyager's verified guild reply publicly, as Voyager
 -- does, which occupies its own public slot for three minutes.
 advance(250)
-assert(mailbox.YELL and mailbox.YELL:match("^~RS|ttl=2|d=302:125:"))
+local relayed = assert(mailbox.YELL:match("^~RS|ttl=2|d=302:(%d+):"))
+assert(tonumber(relayed) == math.floor(towerEpoch / 1000 + 0.5))
 advance(181)
 mailbox = {}
 local public = "path-293"
-assert(ns.Ledger.Observe(public, 0))
+local leftVillage = (seconds - 11) * 1000.0
+assert(ns.Ledger.Observe(public, leftVillage - 102033))
 ns.Sync.Publish(public)
 toVoyager("YELL")
-assert(db[public] and db[public].epochMs == 0 and not db[public].verified)
+assert(db[public] and not db[public].verified)
+closePhase(db[public].epochMs, leftVillage - 101875, 316251)
 advance(181) -- Voyager's prior relay occupies its public slot for three minutes.
 local circuit = "path-11167"
-vf.Gossip:OnLocalCalibration(circuit, 222000, seconds)
+local leftSouthshore = (seconds - 11) * 1000.0
+vf.Gossip:OnLocalCalibration(circuit, (leftSouthshore - 305621) % 486155, seconds)
 advance(26)
 assert(mailbox.YELL:find("|x=", 1, true))
 fromVoyager("YELL")
-assert(ns.Ledger.Get(circuit).epochMs == 222000 and not ns.Ledger.Get(circuit).verified)
+assert(not ns.Ledger.Get(circuit).verified)
+closePhase(ns.Ledger.Get(circuit).epochMs, leftSouthshore - 305665, 486207.14)
 
 -- Exchange fresh rides through the real Voyager Battle.net message handler.
 -- Both clients expose just one WoW friend. IDs are local to this simulation.
@@ -168,7 +185,8 @@ env.BNGetNumFriends = BNGetNumFriends
 C_BattleNet = friendAPI(42, "Sailor")
 env.C_BattleNet = friendAPI(73, "Rider")
 local outbound, inbound = "path-292", "path-301"
-assert(ns.Ledger.Observe(outbound, 35000))
+local leftMenethil = (seconds - 11) * 1000.0
+assert(ns.Ledger.Observe(outbound, leftMenethil - 114307))
 ns.Sync.Publish(outbound)
 local sighting = assert(mailbox.Sailor)
 events.BN_CHAT_MSG_ADDON("VYF1", sighting:gsub("NORMAL", "PVP"), "WHISPER", 73)
@@ -176,19 +194,18 @@ assert(not db[outbound], "Voyager must ignore a different ruleset")
 advance(2)
 events.BN_CHAT_MSG_ADDON("VYF1", sighting, "WHISPER", 73)
 local received = assert(db[outbound])
-assert(received.verified and received.tier == 2 and received.epochMs == 35000)
-vf.Gossip:OnLocalCalibration(inbound, 46000, seconds)
+assert(received.verified and received.tier == 2)
+closePhase(received.epochMs, leftMenethil - 114325, 329313)
+local leftUndercity = (seconds - 11) * 1000.0
+vf.Gossip:OnLocalCalibration(inbound, (leftUndercity - 290907) % 333044, seconds)
 assert(ns.Sync.ReceiveFriend("VYF1", assert(mailbox.Rider), 42))
 received = assert(ns.Ledger.Get(inbound))
-assert(received.verified and received.tier == 2 and received.epochMs == 46000)
+assert(received.verified and received.tier == 2)
+closePhase(received.epochMs, leftUndercity - 293155, 335297.20)
 
 -- A Voyager rider reports 11s after leaving Zephras. The wire rounds
 -- offsets to seconds, so allow half a second across either cycle boundary.
 do
-    local function closePhase(actual, expected, period)
-        local delta = (actual - expected) % period
-        assert(math.min(delta, period - delta) <= 500)
-    end
     advance(5)
     mailbox = {}
     local departed = (seconds - 11) * 1000.0
@@ -209,6 +226,32 @@ do
     local sighting = assert(db[hordeSky])
     assert(sighting.verified and sighting.seenAt == seconds)
     closePhase(sighting.epochMs, departed - 138436, 320417)
+
+    -- All eleven fractional schedules still exchange whole-second offsets
+    -- on Voyager's clock. Use fresh recipients for both directions.
+    ns.Ledger.Open({}, "Exchange")
+    for _, ship in ipairs({"path-11616", "path-11167", "path-11391", "path-11398", "path-293", "path-301",
+                           "path-241", "path-285", "path-292", "path-302", "path-303"}) do
+        local path = ns.Paths[ship]
+        local legacy = path.vyf
+        advance(215)
+        mailbox, db[ship] = {}, nil
+        departed = (seconds - 11) * 1000.0
+        vf.Gossip:OnLocalCalibration(ship, (departed - legacy.stops[2].departure) % legacy.period, seconds)
+        assert(ns.Sync.ReceiveFriend("VYF1", assert(mailbox.Rider), 42), ship)
+        report = assert(ns.Ledger.Get(ship))
+        assert(report.verified and report.source == "peer" and report.periodMs == path.period, ship)
+        closePhase(report.epochMs, departed - path.stops[2].departure, path.period)
+        advance(215)
+        mailbox, db[ship] = {}, nil
+        departed = (seconds - 11) * 1000.0
+        assert(ns.Ledger.Observe(ship, departed - path.stops[1].departure))
+        ns.Sync.Publish(ship)
+        events.BN_CHAT_MSG_ADDON("VYF1", assert(mailbox.Sailor), "WHISPER", 73)
+        sighting = assert(db[ship], ship)
+        assert(sighting.verified and sighting.seenAt == seconds)
+        closePhase(sighting.epochMs, departed - legacy.stops[1].departure, legacy.period)
+    end
 end
 
 -- Keep the measured route even after Voyager drops its sighting. Only the
@@ -221,10 +264,13 @@ VoyagerForeverAPI = setmetatable({ GetLocalDepartures = function()
     return { { id = service, kind = "boat", side = side, distanceYards = 20 } }
 end }, { __index = provider })
 local observedAt = seconds
-db = { [boat] = { epochMs = 76000, seenAt = seconds, tier = 1, verified = true } }
+local departedBay = (observedAt - 11) * 1000.0
+db = { [boat] = { epochMs = (departedBay - 293768) % 350818, seenAt = seconds, tier = 1, verified = true } }
 ns.Ledger.Open(saved, "Realm")
 assert(ns.Voyager.Connect(noop))
 assert(saved.Realm[boat].source == "voyager" and saved.Realm[boat].seenAt == observedAt)
+assert(saved.Realm[boat].periodMs == 350822.35)
+assert(math.abs(saved.Realm[boat].epochMs - (departedBay - 293731) % 350822.35) < 0.01)
 local live = ns.Voyager.Read({}, GetTime())[service .. ":a"]
 assert(live.record == saved.Realm[boat] and live.state.seconds)
 db = {}
@@ -236,12 +282,15 @@ for _, pier in ipairs(ns.Paths[boat].stops) do
     assert(timed == false)
     local active = ns.Voyager.Read({}, GetTime())
     local result = active[service .. ":" .. side].state
-    local a, d = ns.Standalone.Countdown(ns.Paths[boat], pier, 76000, seconds)
+    local a, d = ns.Standalone.Countdown(ns.Paths[boat], pier, departedBay - 293731, seconds)
     assert(result.seconds == (a > 0 and a or d) and not result.unconfirmed)
     assert(result.age == seconds - observedAt and not result.text:find("~"))
 end
 ns.Ledger.Open(saved, "AnotherRealm")
-assert(ns.Voyager.Read({}, GetTime())[service .. ":a"].state.phase == "unknown")
+local fallback = assert(ns.Voyager.Read({}, GetTime())[service .. ":a"])
+assert(fallback.state.unconfirmed and fallback.record.source == "Server clock")
+local arrival, departure = ns.Standalone.Predict(service .. ":a", ns.ServerClock.Get(boat), seconds)
+assert(fallback.state.seconds == (arrival > 0 and arrival or departure) and not next(saved.AnotherRealm))
 
 -- The three ships share one attendant, but three different physical clocks.
 -- Only the Stormwind crossing has to fall back to a previous observation.
@@ -281,7 +330,8 @@ for _, entry in ipairs({
 end
 
 -- Both real services name their separate island docks Valanaar Skydocks.
-db["path-11398"] = { epochMs = 91000, seenAt = seconds, tier = 2, verified = true }
+local leftDalaran = (seconds - 11) * 1000.0
+db["path-11398"] = { epochMs = (leftDalaran - 145125) % 358672, seenAt = seconds, tier = 2, verified = true }
 local leftIsland = (seconds - 11) * 1000.0
 db[hordeSky] = { epochMs = (leftIsland - 252208) % 320417, seenAt = seconds, tier = 2, verified = true }
 for _, entry in ipairs({
@@ -314,7 +364,8 @@ for _, entry in ipairs({
             assert(rawDeparture ~= boarding.state.seconds)
         end
     else
-        assert(record.epochMs == db[path].epochMs)
+        assert(record.source == "voyager" and record.periodMs == 358813.10 and row.record == record)
+        closePhase(record.epochMs, leftDalaran - 145155, 358813.10)
     end
 end
 

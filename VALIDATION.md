@@ -1,17 +1,35 @@
-# Dock O’Clock 0.5.0 validation
+# Dock O’Clock 0.5.1 validation
 
-Tested on 18 December 2026 with WoW Forever 1.60.1.71542 (interface 16001). **Timing delivery between two live clients remains unverified.**
+Tested on WoW Forever 1.60.1.71542 (live) and 1.60.2.71567 (PTR) on 19 December 2026. The same package supports interfaces 16001 and 16002.
+
+## In-game results
+
+- All 76 files matched across the release candidate, live install and PTR install. The live playtest surfaced one range limitation. Monty and Nipsy’s tram boards need visible NPC nameplates, even though both timers run throughout the instance.
+- PTR saves retained 29 locally verified departures after reloading. The table compares the observed time between departures from the same stop with the built-in timetable. For the two revised ferries, the average uses the longest uninterrupted series from one stop.
+
+| PTR route | Departures logged | Observed circuit | Timetable |
+| --- | ---: | ---: | ---: |
+| Stormwind ↔ Auberdine | 15 | 247.52 s over 7 circuits | 247.51 s |
+| Auberdine ↔ Rut’theran Village | 8 | 317.63 s over 3 circuits | 317.70 s |
+| Menethil Harbor → Southshore → Auberdine → Menethil Harbor | 6 | 486.14–486.30 s on consecutive visits to two stops | 486.21 s |
+
+The two revised ferries averaged within 0.1 seconds of their scheduled circuit lengths. A countdown marked `~` can still be off by several seconds before the first local ride. Long-term drift correction needs observations spanning at least 12 circuits.
+
+On the PTR, WoW accepted 10 YELL requests and 18 reports with zero send failures. The log contained no incoming requests or reports. Delivery to a second player remains unverified.
 
 ## Automated checks
 
 Run `npm ci --ignore-scripts` and `npm test` from the repository root. See [Development](README.md#development) for the optional addon sources.
 
-- All 27 Lua modules passed the Lua 5.1 syntax check. The final build passed 37 standard suites and the Nauticus, OneForAll and QuestieDB integration tests. Voyager 1.0.3 interoperability passed on an earlier 0.5.0 build.
-- Tests cover all 25 departures on 12 routes, ride detection, saved timings, sharing and cooldowns, board animations, map placement, settings and sound.
+- All 28 Lua modules passed the Lua 5.1 syntax check. All 47 suites passed, including 43 standard suites and four integrations with Voyager 1.0.3, Nauticus, OneForAll and QuestieDB.
+- The diagnostics test covers both slash commands, report selection, refreshing, copying controls, restricted data, closing the window and the original chat output.
+- Captain countdowns were checked at each arrival and departure on both clients’ timetables. Simulated crossings cover a reload at sea, the return trip, a three-stop ship, custom captain bindings and independent visibility controls.
+- Simulated drift at all 25 stops on both clients. Replaying a live save in memory through two 1.60.2 loads and back to 1.60.1 preserved nine timings and eight samples. Checked both old save formats, stale imports, fresh VYF1 reports, player IDs, restricted names, Hardcore and login recovery.
+- The 1.60.1 clock uses 23 Tripview stops and the measured 378.5-second Horde Skycutter circuit. On 1.60.2, four ferry stops use estimates from the revised paths. All 20 simulated departures across those four stops were recognized. Older Nauticus clocks cannot replace the new ferry estimates or Mulgore.
 - Tram playback detected all eight arrivals and departures within 0.5 seconds of the Azeroth Tripview reference. Live accuracy still needs checking.
-- All 75 files in the local ZIP matched the build inputs. The GitHub release adds `CHANGELOG.md` for 76 files under `DockOClock/`.
+- The local packager accepted both target versions in isolation and rejected unsupported versions and invalid interface headers.
 
-## In-game results
+## Earlier in-game results from 0.5.0
 
 - The station board stayed open across an ocean crossing. When departure order changed, all affected rows flipped together with one roll sound.
 - The Mulgore Skycutter averaged 378.5 seconds between departures. Flights took 102.80 seconds to Zephras Isle and 155.11 seconds back. The timetable assumes equal boarding windows of about 60 seconds at each dock.
@@ -19,6 +37,11 @@ Run `npm ci --ignore-scripts` and `npm test` from the repository root. See [Deve
 
 ## Remaining live checks
 
+- [ ] **Check the Auberdine–Rut’theran captain board** with NPC 280602 in view. Check the switch from departure to arrival, the destination on the return trip, and the independent **Captain boards** checkbox.
+- [ ] Open `/docklock debug` at a dock. Switch targets, click **Refresh** and copy the new reading with Ctrl+C. Check scrolling and copying **All reports**.
+- [ ] **Check arrival times** at both ends of the revised Stormwind and Rut’theran ferries. Compare the initial server clock estimate with the countdown after a ride.
+- [ ] **Compare the estimated departures to actual cast-off** at both Mulgore Skycutter docks. Check `/doclock sync` for routes using the server clock and `/doclock debug` for the source of an individual board.
+- [ ] **Check calibration** with `/doclock calibration` after a ride and after reloading. Repeat from the same pier on two later trips spanning at least 12 circuits. Compare actual cast-off against the station board. A route that matches the reference should stay on that schedule.
 - [ ] **Verify player sharing** with `/doclock sync stats` on two clients. Confirm that a ride reaches the other client, updates the route and survives `/reload`. Test simultaneous requests, relays, native compression and opt-out with Dock O’Clock and Voyager over guild, group and Battle.net. Retest YELL when supported.
 - [ ] **Time the Skycutter** at both docks after a server restart. Confirm that a fresh ride corrects saved times and replaces estimates marked `~`.
 - [ ] **Check tram arrows** from both station entrances. Ride each track, reload and use `/doclock tram` to verify the corrections at both stations.

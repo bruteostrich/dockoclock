@@ -18,7 +18,7 @@ local bits = {
 }
 local TOLERANCE = 5000
 local prefix, registered, enabled = "VYF1", false, true
-local playerName, origin, ruleset
+local playerName, playerRealm, playerGUID, origin, ruleset
 local pending, wanted, published = {}, nil, {}
 local nextSend, nextRequest, nextReply, publicLog = {}, {}, {}, {}
 local publicQuietUntil = 0
@@ -36,6 +36,51 @@ for _, channel in ipairs(channels) do allowed[channel] = true end
 
 local function readable(s)
     return not (issecretvalue and issecretvalue(s)) and type(s) == "string" and s ~= ""
+end
+
+local function readPlayer(fn)
+    if not fn then return end
+    local ok, value, realm = pcall(fn, "player")
+    if ok and readable(value) then return value, realm end
+end
+
+-- A restricted name at login can become available once the world has loaded.
+-- Both receivers need the name for older clients. VYF1 also needs it for its
+-- origin hash. Only cache a successful lookup.
+function Sync.PlayerReady()
+    if playerName then return true end
+    local name, realm = readPlayer(UnitFullName)
+    if not name then name = readPlayer(UnitName) end
+    if not name then return false end
+    if not readable(realm) and GetNormalizedRealmName then realm = GetNormalizedRealmName() end
+    playerName = name
+    playerRealm = readable(realm) and realm:gsub("%s", "") or ""
+    return true
+end
+
+local function validPlayerGUID(guid)
+    return readable(guid) and #guid <= 64 and guid:match("^Player%-.+")
+end
+
+-- CHAT_MSG_ADDON field 10 is a server-supplied character GUID on 1.60.2.
+-- Keep it local to sender throttling, voting and echo checks. Never switch
+-- the same sender to a second voting identity if a GUID is restricted.
+-- A second true marks a self-echo, which isn't a failed packet.
+function Sync.SenderKey(sender, guid)
+    if issecretvalue and issecretvalue(guid) then return end
+    if guid ~= nil then
+        if not validPlayerGUID(guid) then return end
+        if not playerGUID then
+            local own = readPlayer(UnitGUID)
+            if not validPlayerGUID(own) then return end
+            playerGUID = own
+        end
+        if guid == playerGUID then return nil, true end
+        return "guid:" .. guid
+    end
+    if not readable(sender) or not playerName then return end
+    if sender:match("^[^-]+") == playerName then return nil, true end
+    return sender
 end
 
 -- Voyager recognizes a sighting's origin by the low 16 bits of its FNV-1a
@@ -59,6 +104,10 @@ end
 -- Boats share one clock across realms of the same ruleset, as in Voyager.
 -- Battle.net packets from another ruleset are ignored.
 local function rulesetKey()
+    if C_GameRules and C_GameRules.IsHardcoreActive then
+        local ok, active = pcall(C_GameRules.IsHardcoreActive)
+        if ok and not (issecretvalue and issecretvalue(active)) and active == true then return "HC" end
+    end
     local realm = GetRealmName and GetRealmName()
     realm = readable(realm) and realm:lower() or "forever"
     if realm:find("pvp", 1, true) then return "PVP" end
@@ -69,19 +118,14 @@ end
 
 function Sync.Start()
     if registered then return true end
-    if not C_ChatInfo or not C_ChatInfo.SendAddonMessage then return false end
+    if not C_ChatInfo or not C_ChatInfo.SendAddonMessage or not Sync.PlayerReady() then return false end
     local ok, result = pcall(C_ChatInfo.RegisterAddonMessagePrefix, prefix)
     -- Forever returns Success (0) or DuplicatePrefix (1) for usable prefixes.
-    if not ok or result == false or (type(result) == "number" and result ~= 0 and result ~= 1) then
+    if not ok or (issecretvalue and issecretvalue(result)) or result == false
+        or (type(result) == "number" and result ~= 0 and result ~= 1) then
         return false
     end
-    local name, realm
-    if UnitFullName then name, realm = UnitFullName("player") end
-    if not readable(name) and UnitName then name = UnitName("player") end
-    if not readable(realm) and GetNormalizedRealmName then realm = GetNormalizedRealmName() end
-    if not readable(name) then return false end
-    playerName = name
-    origin = fingerprint(name .. "-" .. (readable(realm) and realm:gsub("%s", "") or ""))
+    origin = fingerprint(playerName .. "-" .. playerRealm)
     ruleset = rulesetKey()
     registered = true
     return true
@@ -415,7 +459,7 @@ function Sync.Request(path)
         local time = GetServerTime()
         local mask = missing(time)
         if mask == 0 then return end
-        local text = string.format("~RR|v=0.5.0|m=%x|h=000000", mask)
+        local text = string.format("~RR|v=0.5.1|m=%x|h=000000", mask)
         for _, channel in ipairs(channels) do
             if not pending[channel] and time >= (nextRequest[channel] or 0) and (channel ~= "YELL" or time >= publicQuietUntil)
                 and send(channel, text, time) then
@@ -556,7 +600,10 @@ local function receiveTiming(item, channel, sender, ttl, now, seenPaths)
             overheard(path, epochMs, sender, ttl)
         end
     end
-    local changed, fresh, reason = ns.Ledger.Receive(path, epochMs, seenAt, sender, channel, hash:lower())
+    hash = hash:lower()
+    -- Relays can supply a countdown but not another drift measurement.
+    local relayed = hash == origin or ttl == 1 or ttl == 2
+    local changed, fresh, reason = ns.Ledger.Receive(path, epochMs, seenAt, sender, channel, hash, relayed)
     if not changed then return reject(channel, reason or "invalid") end
     local record = ns.Ledger.Get(path)
     countEvent(channel, record and record.verified and "confirmed" or "tentative", path)
@@ -564,10 +611,14 @@ local function receiveTiming(item, channel, sender, ttl, now, seenPaths)
     return true
 end
 
-function Sync.Receive(p, wire, channel, sender)
+function Sync.Receive(p, wire, channel, sender, _, _, _, _, _, senderGUID)
     if not Sync.Enabled() or not readable(p) or p ~= prefix then return false end
-    if readable(sender) and sender:match("^[^-]+") == playerName then return false end
     if not readable(channel) or not allowed[channel] then return reject("OTHER", "channel") end
+    if channel ~= "BNET" then
+        local key, own = Sync.SenderKey(sender, senderGUID)
+        if own then return false end
+        sender = key
+    end
     if not readable(wire) or not readable(sender) then return reject(channel, "restricted") end
     if #wire > 230 or #sender > 128 then return reject(channel, "format") end
     local now = GetServerTime()

@@ -13,6 +13,9 @@ end
 -- One measured crossing supplies both directions, even away from the docks.
 -- A visible countdown always includes the time the vessel spends boarding.
 ledger.Open(db, "Realm")
+assert(#list(now) == 25 and not next(db.Realm))
+-- Exercise the missing-data UI independently of the built-in timetable.
+ns.ServerClock.Get = function() end
 assert(#list(now) == 0)
 local all = list(now, true)
 assert(#all == 25)
@@ -20,7 +23,7 @@ for i, row in ipairs(all) do
     assert(not row.seconds and not row.boarding and not row.source)
     if i > 1 then assert(row.origin >= all[i-1].origin) end
 end
-atPhase("path-11616", 192103)
+atPhase("path-11616", 191662)
 local rows = list(now)
 assert(#rows == 2)
 all = list(now, true)
@@ -48,10 +51,10 @@ assert(list(now, false, true)[1].seconds == 0)
 now = now + 29
 rows = list(now)
 assert(rows[1].origin == "Auberdine" and rows[1].seconds == 120)
-assert(rows[2].origin == "Stormwind Harbor" and rows[2].seconds == 248 and not rows[2].boarding)
+assert(rows[2].origin == "Stormwind Harbor" and rows[2].seconds == 247 and not rows[2].boarding)
 inbound = list(now, false, true)
 assert(inbound[1].seconds == 60 and inbound[1].destination == "Auberdine")
-assert(inbound[2].seconds == 188 and not inbound[2].arrived)
+assert(inbound[2].seconds == 187 and not inbound[2].arrived)
 
 -- Estimates and old imported observations stay visible across logins.
 assert(ledger.Receive("path-241", 0, now - 30, "Traveler", "YELL", "0123"))
@@ -73,9 +76,9 @@ end
 -- seconds keep the same order, even when the route table order changes.
 ledger.Open({}, "New")
 atPhase("path-303", 0)
-atPhase("path-11616", 191103)
+atPhase("path-11616", 191662)
 rows = list(now)
-assert(rows[1].seconds == 31 and rows[2].seconds == 31)
+assert(rows[1].seconds == 30 and rows[2].seconds == 30)
 assert(rows[1].boarding and rows[2].boarding and rows[1].key < rows[2].key)
 assert(rows[1].origin == "Feathermoon Stronghold")
 inbound = list(now, false, true)

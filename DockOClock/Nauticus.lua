@@ -8,7 +8,7 @@ ns.Nauticus = Nauticus
 local prefix = "NauticSync"
 local channels = { PARTY = true, RAID = true, GUILD = true, YELL = true }
 local cache, lastSync = {}, {}
-local enabled, registered, player, client, nextRead
+local enabled, registered, client, nextRead
 local senders, count, window = {}, 0, nil
 
 local function readable(v)
@@ -27,6 +27,9 @@ function Nauticus.Start(realm)
 end
 
 function Nauticus.Get(id)
+    -- Transits 7 and 11 only describe the old Auberdine routes. Leave
+    -- their saved clocks alone for 1.60.1, including on a downgrade.
+    if ns.Paths[id] and ns.Paths[id].revised then return end
     local entry = cache[id]
     if not entry then return end
     local route = type(entry) == "table" and ns.NauticRoutes[entry.transit]
@@ -46,7 +49,7 @@ local function accept(transit, elapsed, boots, swaps, server)
     if not route or not number(elapsed, ns.Ledger.MAX_PACKET_AGE * 1000 + route.period)
         or not number(boots, 10000) or not number(swaps, 10001) then return false end
     local id = route.path
-    if ns.Ledger.Get(id) then return false end
+    if ns.Paths[id].revised or ns.Ledger.Get(id) then return false end
     local epoch = server * 1000.0 - elapsed
     if epoch < 0 then return false end
     local old = Nauticus.Get(id)
@@ -96,17 +99,16 @@ end
 function Nauticus.Enable(value)
     enabled = value == true
     if not enabled then
-        client, player = nil, nil
+        client = nil
         return false
     end
     nextRead = 0
     Nauticus.Poll(GetServerTime())
-    if UnitFullName then player = UnitFullName("player") end
-    if not readable(player) and UnitName then player = UnitName("player") end
-    if not readable(player) then return false end
+    if not ns.Sync.PlayerReady() then return false end
     if not registered and C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
         local ok, result = pcall(C_ChatInfo.RegisterAddonMessagePrefix, prefix)
-        registered = ok and (result == 0 or result == 1 or result == true)
+        registered = ok and not (issecretvalue and issecretvalue(result))
+            and (result == 0 or result == 1 or result == true)
     end
     return registered
 end
@@ -119,11 +121,10 @@ local function lagMs()
     return 0
 end
 
-local function receive(text, sender, safe)
-    if not enabled or not readable(player) or not readable(sender) or #sender > 128
-        or sender:match("^[^-]+") == player or not readable(text) or text:sub(1,7) ~= "KWN4 4 " then
-        return false
-    end
+local function receive(text, sender, safe, senderGUID)
+    if not enabled or not readable(text) or text:sub(1,7) ~= "KWN4 4 " then return false end
+    sender = ns.Sync.SenderKey(sender, senderGUID)
+    if not sender or #sender > 128 then return false end
     local server = GetServerTime()
     if window ~= server then senders, window, count = {}, server, 0 end
     if count >= 32 or senders[sender] then return false end
@@ -137,11 +138,11 @@ local function receive(text, sender, safe)
     return changed
 end
 
-function Nauticus.Receive(tag, text, channel, sender)
+function Nauticus.Receive(tag, text, channel, sender, _, _, _, _, _, senderGUID)
     if not registered or not readable(tag) or tag ~= prefix or not readable(channel) or not channels[channel] then
         return false
     end
-    return receive(text, sender, false)
+    return receive(text, sender, false, senderGUID)
 end
 
 -- Only messages WoW already delivers. Never join, filter or write to chat.
@@ -154,7 +155,8 @@ end
 function Nauticus.Status()
     local total = 0
     for id in pairs(ns.Paths) do
-        if not ns.Ledger.Get(id) and Nauticus.Get(id) then total = total + 1 end
+        local record = ns.Standalone.Record(id)
+        if record and record.source == "Nauticus" then total = total + 1 end
     end
     local mode = not enabled and "off" or (registered and "listening" or client and "local" or "unavailable")
     return string.format("Nauticus %s · %d estimate%s", mode, total, total == 1 and "" or "s")

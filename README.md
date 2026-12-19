@@ -1,10 +1,10 @@
-# Dock O’Clock 0.5.0
+# Dock O’Clock 0.5.1
 
 Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. Open the world map to check a port or click the minimap watch to see all departures and arrivals.
 
 ## Install
 
-**Dock O’Clock works on its own.** It targets Forever 1.60.1, interface 16001.
+**Dock O’Clock works on its own.** The same download targets Forever 1.60.1 and the 1.60.2 PTR (interfaces 16001 and 16002).
 
 1. Extract the Dock O’Clock ZIP into `World of Warcraft\_forever_\Interface\AddOns\`. Check for `AddOns\DockOClock\DockOClock.toc`.
 2. Start the game and enable Dock O’Clock in the AddOns list. For an update, try `/reload`. If the client misses new addon files, fully exit WoW and reopen it.
@@ -22,7 +22,7 @@ Drag the watch around the minimap or drag the board to move it. Press Escape to 
 
 ## World map boards
 
-Press **M** and open a zone, city or continent map. Each small board shows the destination and time until departure. A gold line points to the boarding spot. You can check a distant port while traveling, and you can still click and drag the map through the boards. The fully zoomed-out Azeroth overview stays clear.
+Press **M** and open a zone, city or continent map. Each port shows a small departure timer with a gold line pointing to the boarding spot. **Hover over a timer** to see the route, when the vessel docks and departs, and where the timing came from. The details update while you hover. You can still click and drag the map through the timers. The fully zoomed-out Azeroth overview stays clear.
 
 The clock flips silently each second. Gold means scheduled, green means boarding, `~` marks an estimate and `--:--` means there’s no timing yet. A new timing updates the board while the map is open. At shared docks, the boards keep their positions as the departure order changes.
 
@@ -42,11 +42,13 @@ The screen board normally opens within 100 yards of a stop and stays through 115
 
 The screen board works even at piers without a mapped attendant. At shared docks, the destinations sit side by side and shrink to fit if needed. You can click through them. Turning the camera leaves these countdowns in place.
 
-Approach the shipmaster until the game makes the nameplate available. A name-only ElvUI plate works even with the health bar hidden. The billboard follows the visible name or the base plate. WoW and your nameplate addon control how far away the plate appears. Dock O’Clock leaves those settings alone.
+In `/doclock settings`, check **Dockmaster boards** to show timers and custom signs above NPCs. These boards need a visible NPC nameplate. Click **Enable friendly NPC nameplates** to turn them on or **Disable friendly NPC nameplates** to turn them back off. The button changes WoW’s setting for all friendly NPCs, even away from the dock. It leaves the **Dockmaster boards** checkbox unchanged. Screen and map boards work either way.
+
+Approach the shipmaster until WoW shows the nameplate. A name-only ElvUI plate works even with the health bar hidden. WoW and your nameplate addon control how far away the plate appears.
 
 Dockmaster boards, Auberdine Sentinel boards and individual signs with a saved location face you and shrink as you back away or zoom out. They use the NPC’s location and the camera zoom, field of view and nameplate position to estimate their size. No calibration or map pin is needed. Every row above the same NPC scales together. The addon caps the size at very close range and uses the saved overhead percentage if it cannot measure the view or locate the NPC.
 
-If a billboard is missing, target the shipmaster and type `/doclock debug`. In Booty Bay look for NPC 9559, side a and an attached nameplate. If you see **no target plate**, move closer. A floating world name on its own gives the addon no frame to follow.
+If a billboard is missing, target the shipmaster and type `/doclock debug`. In Booty Bay look for NPC 9559, side a and an attached nameplate. If you see **no target plate**, check **NPC plates** and move closer. A floating world name on its own gives the addon no frame to follow.
 
 The destination and status roll into place over 2.75 seconds on approach. When both boards show the same trip, the screen board plays the sounds for both. Turning back to the attendant restores the current time immediately and quietly. Walk beyond the dock area and return for the full opening. With only the overhead board enabled, walking out of nameplate range and back is enough.
 
@@ -54,17 +56,34 @@ A new status takes 2.15 seconds. Each second, just the changing digits flip in 1
 
 **Try it at the pier.** With a board visible, type `/doclock demo` to see a 13-second countdown and boarding example. The destination reads **DEMO ONLY** throughout. The real board returns automatically or immediately with `/doclock replay`. Sample times stay on the display and never enter observation history or sharing.
 
+## Captain boards
+
+Three ships have built-in captain boards on the PTR.
+
+| Route | Captain | NPC ID |
+| --- | --- | --- |
+| Menethil Harbor → Southshore → Auberdine → Menethil Harbor | Captain Undertow | 280528 |
+| Auberdine ↔ Rut’theran Village | — | 280602 |
+| Auberdine ↔ Stormwind Harbor | Captain Mistshade | 280604 |
+
+At the dock, the board shows the next destination and **LEAVES IN**. Underway it switches to **ARRIVES IN** for that same destination. When the ship docks, the board shows the next port. A `~` marks an estimated countdown.
+
+To add another captain, stand aboard while the ship is docked, target the captain and type `/doclock captain`. If the dock is ambiguous or you’re already underway, use `/doclock stops` and enter `/doclock captain <number>` for any leg of the ship’s route. The board follows the whole circuit.
+
+Custom captain bindings apply to every NPC with that creature ID for your character. Review or remove them under **Signs** in Settings. Built-in captain boards stay available when you clear custom signs. Captain boards use the **Dockmaster board size** percentage and require a visible NPC nameplate.
+
 ## Board size, position and sound settings
 
-Type `/doclock settings` or go to **Settings → AddOns → Dock O’Clock**. Changes are saved per character. Use **Test roll** and **Test tick** to listen at close range anywhere.
+Type `/doclock settings` or go to **Settings → AddOns → Dock O’Clock**. Board and sound preferences are saved per character. Use **Test roll** and **Test tick** to listen at close range anywhere.
 
-- **Dockmaster boards** controls overhead boards, including custom NPC signs. Turning it off keeps your saved signs.
-- **Screen board** controls the row of nearby countdowns. Both displays start enabled. You can turn either or both off and still collect timings and use the station board.
+- **Dockmaster boards** shows or hides timers and custom signs above NPCs. Turning it off keeps your saved signs and leaves WoW’s nameplate settings alone.
+- **Captain boards** controls timers above ship captains independently of **Dockmaster boards**. Both checkboxes start on.
+- **Screen board** controls the row of nearby countdowns. It starts on. You can hide all nearby boards and still collect timings and use the station board.
 - **Map boards** controls the small departure countdowns on the world map.
 - **All factions** starts on. At Grom’gol, for example, Alliance characters see both **Orgrimmar** and **Undercity**. Uncheck it to limit the screen, NPC and map boards to friendly and neutral routes. The station board has its own filters.
-- **Station board size**, **Overhead board size**, **Screen board size** and **Map board size** adjust independently from 50% to 150% in 5% steps. All start at 100% on a new character. When upgrading, both overhead and screen boards keep your old small board size until you change them.
+- **Station board size**, **Dockmaster board size**, **Screen board size** and **Map board size** adjust independently from 50% to 150% in 5% steps. All start at 100% on a new character. When upgrading, both dockmaster and screen boards keep your old small board size until you change them.
 - **Screen position** moves the whole row at every stop. Enter whole UI units and click **Apply** or press Enter. X starts at the horizontal center, with negative values to the left and positive values to the right. Y measures down from the top. **Reset** restores X 0 and Y 52. If the row would run off the screen, it shifts to fit and returns to your saved position when there’s room.
-- At 100%, each dockmaster board is about 4.6 yards wide. Try `/doclock billboard 75` for 3.45 yards. Use `/doclock billboard screen` for a fixed overhead size or `/doclock billboard world` to restore distance scaling. Both modes use the overhead percentage.
+- At 100%, each dockmaster board is about 4.6 yards wide. Try `/doclock billboard 75` for 3.45 yards. Use `/doclock billboard screen` for a fixed size or `/doclock billboard world` to restore distance scaling. Both modes use **Dockmaster board size**.
 - **Play board sounds** mutes or restores all sounds while keeping the other selections.
 - **Play countdown ticks** controls the countdown click. Uncheck it to keep just opening and status rolls.
 - **Only tick on 5 and 0** clicks when the displayed seconds end in 5 or 0, including the change to a new minute. The station board follows the first running countdown, skipping vessels marked **ARRIVED**. The digits still flip every second. The default is one click per second.
@@ -76,7 +95,7 @@ Distance is measured horizontally from your character to the attendant’s mappe
 
 ## Getting the first countdown
 
-Dock O’Clock asks other players for missing times shortly after login and when you reach a dock. While it waits, it uses the last saved timing for that route on your realm. If the route is still empty and OneForAll is loaded, you’ll see an estimate marked with `~`. **NO TIMING** means no observation or estimate is available.
+Dock O’Clock can show all 25 trips immediately, even on your first login with no other addons. A `~` marks an estimate. Your last saved observation on this realm takes priority over the built-in timetable. With sharing enabled, Dock O’Clock also asks other players for fresh observations after login and when you reach a dock.
 
 To teach it the route yourself, **stand still on deck for at least three seconds before departure and stay still for the first 12–15 seconds underway**. The addon compares your movement with the vessel’s departure direction and acceleration. One successful ride sets the clock for every stop on that route. Walking around, jumping, combat or restricted position data can interrupt detection.
 
@@ -92,11 +111,29 @@ Ride either way to learn the timing. In standalone mode, the addon also listens 
 
 Type `/doclock sync` after a ride to check your local route count. Target the attendant and use `/doclock debug` to see how old the observation is.
 
+### Switching to Forever 1.60.2
+
+The boats from Auberdine to Stormwind and Rut’theran follow new paths. Dock O’Clock selects the schedule automatically and keeps your 1.60.1 rides for that client. The two new schedules start with a `~` estimate. Your first ride or a compatible report can update both ends. No reset is needed.
+
+To keep old ferry times from returning through Voyager or another player, these two routes only accept observations dated from your first 1.60.2 login with this version on that realm. Reloading keeps that date. All other routes continue using the same saved timings and calibration history.
+
+### Self-calibrating timers
+
+**Stand still on deck as the vessel leaves.** One ride sets the countdown immediately. To help refine the circuit length, ride from the same pier again on later trips. You can leave the game between observations. There is no need to stay aboard for a full circuit.
+
+Type `/doclock calibration` to see the sample count and circuit length for each route with observations. **Reference** means the board uses your latest timing with the built-in circuit length. **Learned** also shows how many milliseconds the addon adds or subtracts per circuit. The sample count covers the whole route, but the addon compares departures from the same pier and keeps Skycutter arrival announcements separate.
+
+A correction needs at least three consistent observations spanning 12 or more circuits, with evidence near the middle and at least two seconds of accumulated drift. The addon limits adjustments to 250 milliseconds per circuit. A large timing jump starts a new set of measurements. Reloading keeps your history, including a recognizable ride from an older save.
+
+Each route keeps up to 48 observations per realm. Confirmed player reports can contribute. Duplicate sailings, known relays, tentative reports and estimates from the server clock or Nauticus do not train the clock. With Voyager active, its live local calibration events can contribute. The history contains no player names or origin hashes. Learned intervals stay local and sharing continues to use Voyager’s timetable.
+
 ## Sharing
 
 **Standalone sharing is on by default.** Dock O’Clock exchanges sightings with other Dock O’Clock and [Voyager: Forever 1.0.3](https://www.curseforge.com/wow/addons/voyager-forever) users through guild, party, raid and instance group channels. It also sends your rides and requests to up to eight Battle.net friends online in WoW. These messages do not appear in chat. Type `/doclock sync off` to disable standalone sharing and keep learning from your own rides.
 
 Nearby sends stay off on Forever 1.60.1. Dock O’Clock enables them automatically when the client [reports support for addon messages over YELL](https://warcraft.wiki.gg/wiki/Patch_1.60.2/API_changes). If the game still rejects the chat type, nearby sends stop until the next login or UI reload. Other channels keep working.
+
+When WoW supplies a character ID with an addon message, Dock O’Clock can distinguish players who share a name and recognize repeat reports even if a name is hidden. It uses these IDs in memory only. Older clients still use sender names.
 
 When you log in or reach a pier without timing, Dock O’Clock asks for every route missing a fresh, confirmed time. **Both addons exchange new rides over Battle.net.** Dock O’Clock can also answer requests from friends and groups. [Voyager 1.0.3 answers requests](https://github.com/realHachiDog/Voyager-Forever/blob/5e89f60672f9faf30d05f286323771cb73831556/Core/GossipEngine.lua#L552-L591) through guild and nearby channels only.
 
@@ -108,9 +145,17 @@ In standalone mode, your own ride takes priority for **10 minutes** over guild m
 
 If a compatible Voyager is also enabled on your character, Dock O’Clock uses Voyager’s API for timing and leaves observation and sharing to Voyager. This prevents duplicate broadcasts. Use Voyager’s sharing settings in that case. Dock O’Clock saves the cycle offsets available through Voyager’s `GetRouteState` so its board can keep counting if Voyager drops the sighting. These imported times stay out of standalone broadcasts.
 
+### Copying a diagnostic report
+
+Open **Diagnostics** with `/docklock debug` or `/doclock debug`. The window opens on **Target**. Select a dockmaster and click **Target** or **Refresh** to capture the current board status. For a missing board, this report includes the NPC ID, route, timing source, nameplate status and relevant settings.
+
+Choose **Calibration** for ride samples and circuit lengths, **Sharing** for message counts and failures, **Tram** for track corrections, or **Signs** for saved NPC assignments. **Position** and **All reports** include your in-game coordinates. The window keeps the current text still until you request another reading.
+
+Press **Ctrl+C** to copy the selected text. Click **Select all** if needed. **Esc** closes the window. Opening a report never sends it or resets any measurements. Use `/doclock debug chat` to print the target report in chat.
+
 ### Checking player sharing
 
-Type `/doclock sync stats` to see this character’s saved sharing totals. You can leave OneForAll enabled. The report is passive and sends no test messages.
+Type `/doclock sync stats` to see this character’s saved sharing totals. The report is passive and sends no test messages.
 
 - **YELL unavailable** means Dock O’Clock is skipping nearby sends. Skips leave the failure count unchanged. **YELL enabled** means the client reports support. Earlier errors remain in the saved totals.
 - **Sent to WoW** counts requests and reports submitted to the game. Delivery to another player is unconfirmed.
@@ -118,7 +163,7 @@ Type `/doclock sync stats` to see this character’s saved sharing totals. You c
 - **Skipped or failed** explains why some data did not change the clock or a send failed. A duplicate report is normal. **Delayed replies** can happen when two players ask at once. Dock O’Clock combines pending replies and checks their age again when the channel is ready.
 - **Last failed request** or **last failed report** shows each channel’s most recent API failure, its age and the WoW build. When the game returns a numeric code, the report includes it and looks up its name in the client. For example, [code 4 (`InvalidChatType`)](https://wowaddons.gg/forever-api/ChatConstants) on `YELL` means the client rejected the nearby chat type. Other channels can still work. Earlier saves with only a failure count have no code to recover.
 
-These totals cover Dock O’Clock’s own exchanges with Dock O’Clock and Voyager players. When Voyager manages sharing on your character, the totals pause. OneForAll and Nauticus estimates stay separate. The report saves no names, account IDs or message text. Use `/doclock sync reset` to clear saved diagnostics without changing routes or sharing preferences.
+These totals cover Dock O’Clock’s own exchanges with Dock O’Clock and Voyager players. When Voyager manages sharing on your character, the totals pause. Server clock and Nauticus estimates stay separate. The report saves no names, account IDs or message text. Use `/doclock sync reset` to clear saved diagnostics without changing routes or sharing preferences.
 
 ### Nauticus Classic Resurrected
 
@@ -126,13 +171,13 @@ Dock O’Clock can pick up [Nauticus Classic Resurrected](https://www.curseforge
 
 If you run Nauticus, Dock O’Clock can also read new updates from that addon. It skips the account-wide snapshot at login because it lacks a realm identifier. Use `/doclock sync` to check the listener and count the routes using Nauticus estimates. `/doclock sync off` stops new imports and keeps saved countdowns. With Voyager installed, Voyager still manages its own sharing.
 
-**Nauticus estimates show a `~`.** They fill empty routes only, stay separate by realm and never enter outgoing messages. Dock O’Clock and Voyager observations take priority, including older saved observations. Nauticus and OneForAll estimates follow their own timetables. On the Horde Skycutter, a ride replaces the estimate with Dock O’Clock’s measured circuit.
+**Nauticus estimates show a `~`.** They take priority over the built-in timetable on compatible routes without a saved sighting. They stay separate by realm and never enter outgoing messages. Dock O’Clock keeps its measured Mulgore circuit and, on 1.60.2, skips the older Nauticus schedules for the Stormwind and Rut’theran ferries.
 
-### OneForAll Forever
+### Built-in server clock
 
-When [OneForAll Forever](https://www.curseforge.com/wow/addons/oneforall-forever) is loaded, Dock O’Clock can estimate all 25 departures from its local timetable and the server clock. OneForAll fills gaps only where Dock O’Clock, Voyager and Nauticus have no timing. Even an older saved observation takes priority. A new timing replaces the estimate automatically.
+Dock O’Clock calculates each vessel’s position in its circuit from the current server time, accounting for the millisecond counter rolling over about every 49.7 days. These estimates work with sharing off and with OneForAll absent. Dock O’Clock never saves or broadcasts them as sightings.
 
-OneForAll 6.17.0 lists a possible error of 4 to 25 seconds depending on the route, including **±25 seconds for both Skycutters**. Target the attendant and use `/doclock debug` to check the source and its estimated error. Use `/doclock sync` to see how many routes use OneForAll. These estimates keep working with sharing off. Dock O’Clock never saves or broadcasts them, and players running OneForAll alone don’t send them to you.
+For routes using the Tripview timetable, the published uncertainty ranges from 4 to 25 seconds. The revised ferry schedules on 1.60.2 still need in-game measurements. The Mulgore Skycutter starts from an observed departure and repeats every 378.5 seconds. Its initial offset is approximate and may change after a restart. Target the attendant and use `/doclock debug` to check the source and any available error estimate. Use `/doclock sync` to count routes still using the server clock.
 
 ## Reading the overhead countdown
 
@@ -154,7 +199,7 @@ Both screen boards use the regular screen settings and work without a visible na
 
 Inside either station, **face down the tunnel from the city entrance**. The amber arrow points to the track where the next tram is due. At the scheduled arrival it turns green and the clock counts down to departure. When that tram leaves, the other arrow lights up. The arrows stay relative to the station as you turn the camera.
 
-The overhead boards use the **Dockmasters** setting and appear only over visible NPC nameplates. The built-in timetable works without another addon or a previous ride. Allow about two seconds of uncertainty on the `~` estimates. Target Monty or Nipsy and run `/doclock debug` to check the predicted track and time.
+The **Dockmaster boards** checkbox also controls the tram boards above NPCs. They require visible nameplates. The built-in timetable works without another addon or a previous ride. Allow about two seconds of uncertainty on the `~` estimates. Target Monty or Nipsy and run `/doclock debug` to check the predicted track and time.
 
 **To teach the tram clock**, board a few seconds early and stand still on the car until a second or two after it stops at the other station. Dock O’Clock recognizes the departure after about 100 yards of travel. A complete ride also measures arrival. The clock keeps the 143.333-second loop and adjusts the times for that car at both stations. For the other car, ride the other track. Staying aboard for the return trip refines the same car.
 
@@ -166,7 +211,7 @@ Thamarian shows three boards at the junction. The Stormwind ship docks about 150
 
 Dock O’Clock also picks one visible Auberdine Sentinel (6086) near each of two guard posts. The **north** pair shows **Rut’theran Village** and the **south** pair shows **Menethil Harbor**. Existing individual signs for these departures work after the guards’ spawn IDs change. **Stormwind Harbor** stays on Thamarian unless you choose another NPC with `/doclock bind west`. To add the west pier board, target the Sentinel beside the Stormwind ship. The junction guard has a separate location.
 
-The board can appear as soon as WoW shows a usable guard nameplate. When the game hides guard coordinates, Dock O’Clock uses the nearest guard post and remembers guards it recognizes during the visit. At the junction, two posts can be in nameplate range at once. The addon leaves nameplate settings untouched.
+The board can appear as soon as WoW shows a usable guard nameplate. When the game hides guard coordinates, Dock O’Clock uses the nearest guard post and remembers guards it recognizes during the visit. At the junction, two posts can be in nameplate range at once.
 
 The Sentinel board scales with distance from the selected guard. If WoW hides the guard’s position, the board uses your saved placement or the mapped guard post. A west binding saved without coordinates uses the post beside the ship. The size estimate can be a few yards off when you stand close to a guard.
 
@@ -210,7 +255,9 @@ Use `/doclock unbind west` to clear the west binding and leave separately placed
 | `/doclock map on` or `/doclock map off` | Show or hide the world map departure boards. |
 | `/doclock map 85` | Set map boards to 85% without changing their visibility. Accepts 50–150. |
 | `/doclock factions on` or `/doclock factions off` | Include or hide opposing-faction routes on the screen, NPC and map boards. |
-| `/doclock dockmasters on` or `/doclock dockmasters off` | Show or hide overhead NPC boards. |
+| `/doclock dockmasters on` or `/doclock dockmasters off` | Show or hide dockmaster boards and custom signs. |
+| `/doclock captains on` or `/doclock captains off` | Show or hide [captain boards](#captain-boards). |
+| `/doclock captain [stop]` | Assign the targeted captain to the ship at your dock or the route of a named or numbered stop. |
 | `/doclock sign <stop> [all]` | Show the stop over the target. Add `all` for every NPC with the same creature ID. See [Signs over any NPC](#signs-over-any-npc). |
 | `/doclock signs` or `/doclock signs clear` | List your signs, or remove them all. |
 | `/doclock unsign 2` or `/doclock unsign` | Remove sign 2, or every sign on the target. |
@@ -219,7 +266,7 @@ Use `/doclock unbind west` to clear the west binding and leave separately placed
 | `/doclock replay` | Replay the opening on visible boards using current timing data. |
 | `/doclock demo` | Run the labeled sample on visible boards, even when no timing is available. |
 | `/doclock settings` | Open the visibility, size, position, sound and sign settings. |
-| `/doclock station 85`, `/doclock billboard 115` or `/doclock screen 95` | Set the station, overhead or screen board size by percentage. All accept 50–150. |
+| `/doclock station 85`, `/doclock billboard 115` or `/doclock screen 95` | Set the station, dockmaster or screen board size by percentage. All accept 50–150. |
 | `/doclock anchor -120 85` or `/doclock anchor reset` | Center the screen row 120 units left of center and 85 down from the top, or restore its default position. |
 | `/doclock billboard world` or `/doclock billboard screen` | Scale dockmaster boards with distance (default) or use a fixed screen size. |
 | `/doclock sound` | Check sound, tick and volume settings. |
@@ -232,8 +279,10 @@ Use `/doclock unbind west` to clear the west binding and leave separately placed
 | `/doclock test` | Print a sample countdown in chat. Repeat to cycle through five previews. The sixth call resets the sequence. |
 | `/doclock tram` | Check ride corrections, their age and whether the addon can see your position. |
 | `/doclock tram reset` | Clear both local tram corrections and return to the timetable. Other routes stay unchanged. |
-| `/doclock debug` | Show the targeted creature’s ID, map, route, side, timing source and age, plate status and settings. Shows the board sizing mode and estimated camera depth when available, plus the sound level and distance from your character. |
-| `/doclock sync` | Show who manages sharing and how many routes use Nauticus or OneForAll estimates. In standalone mode, show local and shared route counts plus messages sent and received this session, including requests. |
+| `/doclock calibration` | Check the sample count, circuit length and learned correction for each observed boat, zeppelin and Skycutter. |
+| `/docklock debug` or `/doclock debug` | Open the copyable diagnostic reports with the current target selected. |
+| `/doclock debug chat` | Print the target’s NPC ID, map, route, timing source, plate status, sizing and sound information in chat. |
+| `/doclock sync` | Show who manages sharing and how many routes use Nauticus or server clock estimates. In standalone mode, show local and shared route counts plus messages sent and received this session, including requests. |
 | `/doclock sync stats` | Show saved sharing activity by channel, accepted player timings and reasons for skipped data or failed sends. |
 | `/doclock sync reset` | Clear only the saved sharing totals for this character. |
 | `/doclock sync off` or `/doclock sync on` | Stop or resume standalone sharing and Nauticus imports. Local ride detection and saved countdowns continue. |
@@ -284,7 +333,7 @@ The zeppelin pairings agree with [Blizzard's Classic route guide](https://worldo
 
 ## Development
 
-To check all 25 stops against OneForAll 6.17.0, set `ONEFORALL_SOURCE` to the OneForAll addon directory containing `MapLandmarks.lua` and `Data/TransportTimes.lua` before running the tests.
+To compare 23 stops with OneForAll 6.17.0 and check both Mulgore Skycutter stops against the measured circuit, set `ONEFORALL_SOURCE` to the OneForAll addon directory containing `MapLandmarks.lua` and `Data/TransportTimes.lua` before running the tests.
 
 To check NPC placement against QuestieDB Forever, set `QUESTIEDB_SOURCE` to the installed `QuestieDB` addon directory.
 
@@ -306,9 +355,11 @@ The opening animation and sound levels use the pier points from `Paths.lua` with
 
 ## Route data credits
 
-`OneForAll.lua` reads the timetable from Smoergi’s OneForAll Forever at runtime and follows its server clock rollover. OneForAll 6.17.0 credits Cloverdev’s Azeroth Tripview 1.16.3 for that timetable. Neither addon is bundled.
+Eleven routes on 1.60.1 use the circuit lengths and dock times from Cloverdev’s [Azeroth Tripview 1.16.3](https://www.curseforge.com/wow/addons/tripview/files/10051558) under GPLv3. On 1.60.2, two of those routes use new estimates calculated from [Blizzard’s TaxiPathNode data for build 71567](https://wago.tools/db2/TaxiPathNode/csv?build=1.60.2.71567). The uncertainty values in `OneForAll.lua` and the clock rollover calculation follow Smoergi’s [OneForAll Forever](https://www.curseforge.com/wow/addons/oneforall-forever) 6.17.0. On 1.60.1, observed departures matched the Stormwind schedule within 0.3 seconds over 603 circuits and the Dalaran schedule within 0.8 seconds over 196 circuits.
 
-The Deeprun Tram board in `Standalone.lua` uses track positions and stop times from Cloverdev’s [Azeroth Tripview 1.16.3](https://www.curseforge.com/wow/addons/tripview/files/10051558) under GPLv3. See `COPYING.txt` for the license. Both cities’ track labels use the [MaNGOS Zero entrance coordinates](https://github.com/mangoszero/database/blob/master/World/Setup/FullDB/areatrigger_teleport.sql) for triggers 2173 and 2175 to distinguish the near and far tracks.
+Dock O’Clock converts saved sightings automatically when you log in or reload. It keeps the time you observed at the dock and uses the corrected interval for subsequent trips. It translates shared sightings to and from Voyager’s original timetable. The Mulgore Skycutter keeps its separately measured 378.5-second circuit.
+
+The Deeprun Tram board in `Standalone.lua` also uses Azeroth Tripview track positions and stop times. See `COPYING.txt` for the license. Both cities’ track labels use the [MaNGOS Zero entrance coordinates](https://github.com/mangoszero/database/blob/master/World/Setup/FullDB/areatrigger_teleport.sql) for triggers 2173 and 2175 to distinguish the near and far tracks.
 
 `NauticRoutes.lua` uses platform offsets and cycle lengths derived from [Nauticus Classic Resurrected 1.5.5](https://github.com/sam-k-taylor/NauticusClassicResurrected/blob/ddef085262519647e8a407fc217c9258c743dcc1/data.lua). `NauticWire.lua` reads its KWN4 messages using the protocol in [NautComms.lua](https://github.com/sam-k-taylor/NauticusClassicResurrected/blob/ddef085262519647e8a407fc217c9258c743dcc1/NautComms.lua), including Mikk’s StringHash. Copyright © 2020 psynct. The MIT license is in `NauticusLicense.txt`.
 

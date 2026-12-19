@@ -64,5 +64,12 @@ end
 local rows = ns.Departures.List(server)
 assert(#rows == 25)
 for _, row in ipairs(rows) do
-    assert(row.source == "Nauticus" and row.unconfirmed and not ns.Ledger.Get(row.path))
+    local raw = assert(ns.Nauticus.Get(row.path))
+    assert(row.unconfirmed and not ns.Ledger.Get(row.path))
+    if row.path == "path-11457" then
+        assert(raw.transit == 12 and raw.period == 347000)
+        assert(row.source == "Server clock" and ns.Standalone.Record(row.path).period == 378500)
+    else
+        assert(row.source == "Nauticus")
+    end
 end

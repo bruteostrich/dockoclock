@@ -15,6 +15,16 @@ end
 UIParent = {}
 function GetTime() return now end
 function InCombatLockdown() return combat end
+local friendly, writes = "0", {}
+C_CVar = {
+    GetCVar = function(key)
+        if key == "nameplateShowFriendlyNpcs" then return friendly end
+    end,
+    SetCVar = function(key, value)
+        writes[#writes+1] = {key, value}
+        friendly = value
+    end,
+}
 function PlaySoundFile(path, channel)
     assert(channel == "SFX")
     sounds[#sounds+1] = path:match("Media\\(.+)$")
@@ -41,6 +51,8 @@ local function widget(kind)
         end
     end
     function control:SetScript(event, cb) self.scripts[event] = cb end
+    function control:RegisterEvent(event) self.event = event end
+    function control:UnregisterEvent(event) if self.event == event then self.event = nil end end
     function control:SetEnabled(enabled) self.enabled = enabled end
     function control:SetChecked(checked) self.checked = checked end
     function control:GetChecked() return self.checked end
@@ -118,12 +130,17 @@ combat = true
 assert(not options.Open() and not panel)
 combat = false
 assert(options.Open() and opened and panel.shown and #sounds == 0)
-local dockmasters, screen, map, factions, master, tick, five = table.unpack(widgets.CheckButton)
+local dockmasters, captains, screen, map, factions, master, tick, five = table.unpack(widgets.CheckButton)
 local station, billboard, screenSize, mapSize, slider = table.unpack(widgets.Slider)
 local xBox, yBox = table.unpack(widgets.EditBox)
 local apply, reset, rollTest, tickTest = table.unpack(widgets.Button)
-assert(#widgets.CheckButton == 7 and dockmasters.checked and screen.checked and map.checked and factions.checked)
-assert(dockmasters.top == screen.top and dockmasters.left + dockmasters.hitWidth < screen.left)
+local plateButton = widgets.Button[23]
+assert(plateButton.enabled and plateButton.text == "Enable friendly NPC nameplates")
+assert(plateButton.top + plateButton.h < dockmasters.top and plateButton.left + plateButton.w <= 644)
+assert(panel.event == "CVAR_UPDATE" and #writes == 0)
+assert(#widgets.CheckButton == 8 and dockmasters.checked and captains.checked and screen.checked and map.checked and factions.checked)
+assert(dockmasters.top == captains.top and dockmasters.left + dockmasters.hitWidth < captains.left)
+assert(captains.top == screen.top and captains.left + captains.hitWidth < screen.left)
 assert(screen.top == map.top and screen.left + screen.hitWidth < map.left)
 assert(map.top == factions.top and map.left + map.hitWidth < factions.left)
 assert(factions.left + factions.hitWidth <= 644 and factions.top + factions.h < station.top)
@@ -239,7 +256,7 @@ assert(not audio.Preview("opening") and #sounds == 4)
 slider:SetValue(100)
 rollTest:Click()
 panel:Hide()
-assert(stopped[5])
+assert(stopped[5] and not panel.event)
 
 -- Closing the page must never stop a live dock's sound, and previews
 -- must not consume the debounce window for a newly visible board.
@@ -347,6 +364,7 @@ do
     GameTooltip = {
         SetOwner = function(self, owner) self.owner = owner end,
         IsOwned = function(self, owner) return self.owner == owner end,
+        IsShown = function(self) return self.shown end,
         SetText = function(self, text) self.title = text end,
         AddLine = function(_, text) lines[#lines + 1] = text end,
         AddDoubleLine = function(_, cmd, stop) commands[cmd] = stop end,
@@ -355,7 +373,15 @@ do
     }
     dockmasters.scripts.OnEnter(dockmasters)
     assert(GameTooltip.shown and GameTooltip:IsOwned(dockmasters))
+    assert(GameTooltip.title == "Dockmaster boards" and lines[#lines]:find(plateButton.text, 1, true))
+    assert(caption("Dockmaster board size"))
     assert(lines[#lines]:find("custom signs") and lines[#lines]:find("/doclock dockmasters"))
+    assert(lines[#lines]:find("friendly NPC nameplates") and lines[#lines]:find("floating name"))
+    plateButton.scripts.OnEnter(plateButton)
+    assert(GameTooltip:IsOwned(plateButton) and lines[#lines]:find("all friendly NPCs"))
+    assert(GameTooltip.title == plateButton.text and lines[#lines]:find("Dockmaster boards"))
+    plateButton.scripts.OnLeave(plateButton)
+    assert(not GameTooltip.shown and #writes == 0)
     screen.scripts.OnEnter(screen)
     dockmasters.scripts.OnLeave(dockmasters)
     assert(GameTooltip.shown and GameTooltip:IsOwned(screen) and lines[#lines]:find("/doclock screen"))
@@ -434,4 +460,64 @@ do
     clear:Click()
     assert(#signs.List() == 0 and clear.enabled == false)
     assert(caption("Target an NPC") == hint)
+
+    -- Nameplate changes leave the board checkboxes alone. The button and
+    -- open tooltip should both show the next action after each click.
+    local note = caption("Dockmaster & Captain boards")
+    captains.scripts.OnEnter(captains)
+    assert(GameTooltip.title == "Captain boards" and lines[#lines]:find("/doclock captains"))
+    captains.scripts.OnLeave(captains)
+    captains:Click()
+    assert(not db.showCaptains and not captains.checked and visibility[#visibility].key == "showCaptains")
+    options.Init(db, onResize, onVisibility)
+    assert(not captains.checked and dockmasters.checked and #writes == 0)
+    assert(options.Change("captains", "on") and captains.checked and db.showCaptains)
+    local enable, disable = "Enable friendly NPC nameplates", "Disable friendly NPC nameplates"
+    local boardState, changes = db.showDockmasters, #visibility
+    plateButton.scripts.OnEnter(plateButton)
+    combat = true
+    plateButton:Click()
+    panel.scripts.OnEvent(panel, "CVAR_UPDATE", "nameplateShowAll")
+    assert(#writes == 0 and plateButton.enabled and note.text:find("combat"))
+    combat = false
+    plateButton:Click()
+    assert(#writes == 1 and writes[1][1] == "nameplateShowFriendlyNpcs" and writes[1][2] == "1")
+    assert(plateButton.enabled and plateButton.text == disable and GameTooltip.title == disable)
+    plateButton.scripts.OnLeave(plateButton)
+    panel:Hide()
+    assert(friendly == "1" and options.Open() and plateButton.text == disable and #writes == 1)
+    plateButton.scripts.OnEnter(plateButton)
+    plateButton:Click()
+    assert(#writes == 2 and writes[2][1] == "nameplateShowFriendlyNpcs" and writes[2][2] == "0")
+    assert(friendly == "0" and plateButton.enabled and plateButton.text == enable and GameTooltip.title == enable)
+    assert(db.showDockmasters == boardState and #visibility == changes)
+    plateButton.scripts.OnLeave(plateButton)
+    -- If the game already applied the action, a delayed event must not
+    -- cause the click to undo it.
+    friendly = "1"
+    plateButton:Click()
+    assert(plateButton.text == disable and friendly == "1" and #writes == 2)
+    friendly = "0"
+    panel.scripts.OnEvent(panel, "CVAR_UPDATE", "nameplateShowFriendlyNPCs")
+    assert(plateButton.enabled and plateButton.text == enable and #writes == 2)
+    -- A failed or silently ignored write must never display success.
+    C_CVar.SetCVar = function() error("restricted") end
+    plateButton:Click()
+    assert(plateButton.enabled and plateButton.text == enable and note.text:find("WoW"))
+    friendly = "1"
+    panel.scripts.OnEvent(panel, "CVAR_UPDATE", "nameplateShowFriendlyNPCs")
+    C_CVar.SetCVar = noop
+    plateButton:Click()
+    assert(plateButton.enabled and plateButton.text == disable and note.text:find("WoW"))
+    friendly = nil
+    panel.scripts.OnEvent(panel, "CVAR_UPDATE")
+    assert(not plateButton.enabled and plateButton.text:find("unavailable"))
+    -- Older clients can expose only the global CVar functions.
+    GetCVar, C_CVar, friendly = C_CVar.GetCVar, nil, "0"
+    SetCVar = function(_, value) friendly = value end
+    assert(options.Open() and plateButton.enabled)
+    plateButton:Click()
+    assert(friendly == "1" and plateButton.text == disable)
+    plateButton:Click()
+    assert(friendly == "0" and plateButton.text == enable)
 end

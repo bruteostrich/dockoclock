@@ -11,7 +11,7 @@ end
 
 -- Read the measured offset through Voyager's public API. The numbers from
 -- GetNextArrival are rounded and can be placeholders when timing is absent.
-local function remember(id)
+local function remember(id, calibrated)
     if type(api.GetRouteState) ~= "function" or not ns.Paths[id] then return end
     local ok, route = pcall(api.GetRouteState, api, id)
     if not ok or (issecretvalue and issecretvalue(route)) or type(route) ~= "table" then return end
@@ -24,7 +24,7 @@ local function remember(id)
         epoch = ns.Ledger.Rebase(path.vyf, path, epoch, route.seenAt)
         if not epoch then return end
     elseif route.periodMs ~= path.period then return end
-    return ns.Ledger.Import(id, epoch, route.seenAt, route.trustTier, route.verified)
+    return ns.Ledger.Import(id, epoch, route.seenAt, route.trustTier, route.verified, calibrated)
 end
 
 function Voyager.RefreshRoutes()
@@ -59,7 +59,9 @@ function Voyager.Connect(changed)
     if type(api.GetRouteState) == "function" then
         Voyager.RefreshRoutes()
         callback = function(event, id)
-            if type(id) == "string" and not (issecretvalue and issecretvalue(id)) then remember(id) end
+            if type(id) == "string" and not (issecretvalue and issecretvalue(id)) then
+                remember(id, event == "FT_CALIBRATED")
+            end
             changed(event, id)
         end
     end
@@ -109,10 +111,15 @@ function Voyager.Read(previous, now)
         -- Prefer the corrected clock on every board, even when Voyager
         -- also returned a live countdown computed on its older schedule.
         local saved
-        if info and (useSaved or not stop.state.seconds) then
+        -- On the changed ferries a raw countdown has no schedule or
+        -- observation date. Use only a dated sighting or the new estimate.
+        if info and (ns.Paths[info.path].revised or useSaved or not stop.state.seconds) then
             saved = record or ns.Standalone.Record(info.path)
-        elseif info and ns.Paths[info.path].vyf then
-            saved = record or ns.Ledger.Get(info.path)
+        elseif info then
+            local known = record or ns.Ledger.Get(info.path)
+            if ns.Paths[info.path].vyf or (known and known.calibration and known.calibration.period) then
+                saved = known
+            end
         end
         if saved then ns.Standalone.Apply(stop, key, previous[key], now, GetServerTime(), saved) end
     end

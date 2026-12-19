@@ -50,24 +50,28 @@ end
 
 -- Durations are measured modulo the cycle so a call spanning phase zero
 -- (Feathermoon) has the same behavior as any other boarding interval.
-function Standalone.Countdown(path, pier, epochMs, server)
-    local period = path.period
+function Standalone.Countdown(path, pier, epochMs, server, learned)
+    local period = learned or path.period
     local phase = (server * 1000.0 - epochMs) % period
+    -- A fractional loop and a Unix timestamp can leave a sub-microsecond
+    -- remainder at an exact door transition. Keep the timetable's 0.01 ms
+    -- precision so the display doesn't show an extra second of boarding.
+    if learned or path.serverClock then phase = math.floor(phase * 100 + 0.5) / 100 end
     local dwell = (pier.departure - pier.arrival) % period
     local since = (phase - pier.arrival) % period
     if since < dwell then
         return 0, math.ceil((dwell - since) / 1000)
     end
     local wait = period - since
+    -- Subtracting a fractional period can reintroduce a tiny remainder
+    -- even for an exact whole-second wait.
+    if learned or path.serverClock then wait = math.floor(wait * 100 + 0.5) / 100 end
     return math.ceil(wait / 1000), math.ceil((wait + dwell) / 1000)
 end
 
 -- The server's 32-bit millisecond counter rolls over about every 49.7 days.
 -- Re-evaluate the origin each sample, including while a board stays open.
-local WRAP = 4294967296.0
-function Standalone.ClockOrigin(server)
-    return math.floor((server - 1) * 1000.0 / WRAP) * WRAP
-end
+Standalone.ClockOrigin = ns.Ledger.ClockOrigin
 
 -- Deeprun Tram, Azeroth Tripview 1.16.3 (Cloverdev). Facing down the
 -- tunnel, left is south at Ironforge and north at Stormwind. The cars
@@ -227,20 +231,37 @@ end
 
 -- Only display consumers can fall back to the independent clocks.
 -- Gossip and observation always use the normal Voyager-compatible ledger.
-function Standalone.Record(path)
-    return ns.Ledger.Get(path) or (ns.Nauticus and ns.Nauticus.Get(path))
-        or (ns.OneForAll and ns.OneForAll.Get(path))
+function Standalone.Record(id)
+    -- Nauticus uses a 347 s Horde Skycutter with a 30 s island stop.
+    -- Keep the measured circuit at both docks, including for estimates.
+    return ns.Ledger.Get(id) or (id ~= "path-11457" and ns.Nauticus and ns.Nauticus.Get(id))
+        or (ns.ServerClock and ns.ServerClock.Get(id))
 end
 
 function Standalone.Predict(key, record, server)
     if record.source == "Nauticus" then
         local route = ns.NauticRoutes[record.transit]
         return Standalone.Countdown(route, route.stops[key], record.epochMs, server)
-    elseif record.source == "OneForAll" then
-        return ns.OneForAll.Predict(key, record, server)
     end
     local info = index[key]
-    return Standalone.Countdown(ns.Paths[info.path], info.stop, record.epochMs, server)
+    local path, epoch = ns.Paths[info.path], record.epochMs
+    if record.source == "Server clock" then
+        local origin = Standalone.ClockOrigin(server) + (path.clockOffset or 0)
+        return Standalone.Countdown(path, info.stop, origin, server)
+    end
+    local period = record.calibration and record.calibration.period
+    if period then
+        -- Recover the start of the observed circuit on the original clock.
+        -- Applying a new modulus to a Unix-time offset would move the dock.
+        local stamp = record.seenAt * 1000.0
+        epoch = stamp - (stamp - epoch) % path.period
+    end
+    if record.seenAt then
+        -- Carry the rider's measured offset across the 32-bit clock wrap.
+        -- Keep the original epoch in the ledger for VYF1 conversion.
+        epoch = epoch + (Standalone.ClockOrigin(server) - Standalone.ClockOrigin(record.seenAt))
+    end
+    return Standalone.Countdown(path, info.stop, epoch, server, period)
 end
 
 -- A calculated timetable has no observation age.
@@ -252,6 +273,41 @@ function Standalone.Apply(row, key, prior, now, server, record)
     row.record = record
     row.state = ns.Timing.Evaluate(history, now, key, arrival, departure, true, nil,
         info.path, record.seenAt and server - record.seenAt, not record.verified)
+end
+
+-- The same captain stays aboard through every leg, including map changes.
+-- A zero arrival marks the current port. At sea the earliest arrival is
+-- the destination itself, not the next departure listed for that port.
+function Standalone.CaptainRow(id, now, server)
+    local path = ns.Paths[id]
+    local record = Standalone.Record(id)
+    local row = { captain = true, faction = path.faction, record = record, destination = "Next stop" }
+    local first, arrival, departure
+    if record then
+        for i, pier in ipairs(path.stops) do
+            local key = pier.id .. ":" .. pier.side
+            local a, d = Standalone.Predict(key, record, server)
+            if not arrival or a < arrival then
+                first, arrival, departure = i, a, d
+                if a == 0 then break end
+            end
+        end
+    end
+    if not first then
+        row.state = ns.Timing.Evaluate(nil, now, id)
+        return row
+    end
+    local docked = arrival == 0
+    local origin = path.stops[docked and first or (first - 2) % #path.stops + 1]
+    row.id, row.side = origin.id, origin.side
+    row.destination = index[origin.id .. ":" .. origin.side].destination
+    if docked then row.dockKey = origin.id .. ":" .. origin.side end
+    local age = record.seenAt and server - record.seenAt
+    row.state = ns.Timing.Evaluate(nil, now, id, arrival, departure, true, nil, id, age, not record.verified)
+    if docked and row.state.seconds and record.verified then
+        row.state.text = "Leaves in " .. ns.Timing.Format(departure)
+    end
+    return row
 end
 
 function Standalone.Read(previous, now)

@@ -1,6 +1,7 @@
 local _, ns = ...
 local events = CreateFrame("Frame")
 local settings, timer
+local configureSync, waitingForName
 local voyager, inWorld = false, false
 local nearby, screenArea, active, remote = {}, {}, {}, {}
 local empty, previousPlates = {}, {}
@@ -11,9 +12,11 @@ local function message(text)
 end
 
 -- Signs away from a dock read saved timing. Dock rows win for a shared stop.
-local function view()
-    if not next(remote) then return active end
-    local all = {}
+local function view(dockmasters, captains)
+    local all = captains and ns.Plates.CaptainRows()
+    if not dockmasters then return all or empty end
+    if not all and not next(remote) then return active end
+    all = all or {}
     for key, row in pairs(remote) do all[key] = row end
     for key, row in pairs(active) do all[key] = row end
     return all
@@ -41,7 +44,7 @@ end
 local function render()
     local mine = not settings.showAllFactions and ns.Routes.PlayerFaction()
     screenStops = settings.showDockBoard and visible(screenArea, mine) or empty
-    overheadStops = settings.showDockmasters and visible(view(), mine) or empty
+    overheadStops = visible(view(settings.showDockmasters, settings.showCaptains), mine)
     ns.Display.RenderDock(screenStops, settings, previousPlates)
     renderPlates()
 end
@@ -52,7 +55,7 @@ local function visibilityChanged(key)
         ns.MapBoards.Refresh(settings, GetServerTime())
         if key == "showMapBoards" then return end
     end
-    if settings.showDockmasters then ns.Plates.Reconcile() end
+    if settings.showDockmasters or settings.showCaptains then ns.Plates.Reconcile() end
     render()
 end
 
@@ -73,6 +76,12 @@ end
 local function poll()
     timer = nil
     if not inWorld then return end
+    -- UnitFullName can be restricted during login. Retry only while sharing
+    -- is enabled and the name is missing, using the existing dock poll.
+    if waitingForName and ns.Sync.PlayerReady() then
+        configureSync()
+        if not voyager then ns.Sync.Request() end
+    end
     local read = voyager and ns.Voyager.Read or ns.Standalone.Read
     local now = GetTime()
     ns.Nauticus.Poll(GetServerTime())
@@ -88,7 +97,9 @@ local function poll()
     end
     remote = ns.Signs.Remote(active, remote, now, server)
     ns.World.Poll(active, now, server)
-    if settings.showDockmasters and (next(active) or next(remote)) then ns.Plates.Reconcile() end
+    if (settings.showDockmasters or settings.showCaptains) and (next(active) or next(remote)) then
+        ns.Plates.Reconcile()
+    end
     render()
     ns.Station.Refresh()
     -- A rounded zero is cleared immediately and rechecked at the next
@@ -115,8 +126,7 @@ end
 
 local function sharingReport()
     local estimates = ns.Nauticus.Status()
-    local timetable = ns.OneForAll.Status()
-    if timetable then estimates = estimates .. " · " .. timetable end
+    estimates = estimates .. " · " .. ns.ServerClock.Status()
     if voyager then return sharingStatus() .. " · " .. estimates end
     local own, shared = 0, 0
     for id in pairs(ns.Paths) do
@@ -129,10 +139,32 @@ local function sharingReport()
         sharingStatus(), own, shared, sent, received, estimates)
 end
 
-local function configureSync()
+local function calibrationReport(write)
+    local lines = {}
+    for id, path in pairs(ns.Paths) do
+        local record = ns.Ledger.Get(id)
+        local model = record and record.calibration
+        if model then
+            local names = {}
+            for i, stop in ipairs(path.stops) do names[i] = stop.name end
+            local period = model.period or path.period
+            local status = model.period and string.format("learned %+.1f ms/loop", period - path.period)
+                or (model.resetAt and "relearning after a timing change" or "reference")
+            lines[#lines + 1] = string.format("%s · %d sample%s · %.3f s · %s",
+                table.concat(names, " / "), #model.samples, #model.samples == 1 and "" or "s", period / 1000, status)
+        end
+    end
+    if #lines == 0 then return write("No calibration samples yet. Stand still on deck as your transport leaves.") end
+    table.sort(lines)
+    write("Calibration needs 3 consistent observations of the same dock event across at least 12 circuits.")
+    for _, line in ipairs(lines) do write(line) end
+end
+
+configureSync = function()
     local share = not voyager and settings.sync
+    waitingForName = settings.sync and C_ChatInfo and not ns.Sync.PlayerReady()
     ns.Sync.Enabled(share)
-    local vyf = share and ns.Sync.Start()
+    local vyf = share and not waitingForName and ns.Sync.Start()
     local nauticus = ns.Nauticus.Enable(settings.sync)
     if vyf or nauticus then
         events:RegisterEvent("CHAT_MSG_ADDON")
@@ -200,6 +232,8 @@ events:SetScript("OnEvent", function(_, event, unit, ...)
         ns.Observer.Reset()
         ns.Standalone.StopTram()
         nearby, screenArea, active, remote, inWorld = {}, {}, {}, {}, true
+        -- A reload or map transfer may place us at sea with no dock rows.
+        if settings.showCaptains then ns.Plates.Reconcile() end
         ns.Station.Resume()
         poll()
     elseif event == "PLAYER_LEAVING_WORLD" then
@@ -225,13 +259,14 @@ events:SetScript("OnEvent", function(_, event, unit, ...)
         local text, _, senderID = ...
         ns.Sync.ReceiveFriend(unit, text, senderID)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
-        ns.Plates.Added(unit)
-        if settings.showDockmasters then renderPlates() end
+        local captain = ns.Plates.Added(unit)
+        if captain and settings.showCaptains then render()
+        elseif settings.showDockmasters or settings.showCaptains then renderPlates() end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         ns.Plates.Removed(unit)
-        if settings.showDockmasters then renderPlates() end
+        if settings.showDockmasters or settings.showCaptains then renderPlates() end
     elseif event == "NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED" then
-        if settings.showDockmasters then renderPlates() end
+        if settings.showDockmasters or settings.showCaptains then renderPlates() end
     else
         changed()
     end
@@ -245,7 +280,7 @@ local function mapID()
     return "unknown"
 end
 
-local function debugTarget()
+local function debugTarget(write)
     local id = ns.Plates.CreatureID("target")
     local service, side = ns.Routes.Attendant(id)
     local boards = ns.Plates.BoardKeys("target", id)
@@ -256,9 +291,21 @@ local function debugTarget()
         service, side = key:match("^(.+):([ab])$")
     end
     for _, i in ipairs(ns.Signs.ForUnit(id, ns.Plates.CreatureGUID("target", id))) do
-        message("Sign " .. i .. " · " .. ns.Signs.Describe(ns.Signs.List()[i]))
+        write("Sign " .. i .. " · " .. ns.Signs.Describe(ns.Signs.List()[i]))
     end
-    local all = view()
+    local path, captainKey = ns.Signs.Captain(id)
+    local all = view(true, true)
+    if path then
+        key = captainKey
+        if not all[key] then
+            -- Keep this diagnostic read independent of plate visibility.
+            local snapshot = {}
+            for k, row in pairs(all) do snapshot[k] = row end
+            snapshot[key] = ns.Standalone.CaptainRow(path, GetTime(), GetServerTime())
+            all = snapshot
+        end
+        service, side = all[key].id or path, all[key].side
+    end
     local stop = all[key]
     if stop and stop.tramInside then side = stop.tramSide end
     local age = stop and stop.state.age
@@ -273,23 +320,28 @@ local function debugTarget()
         sound = " · audio " .. (band or "default")
         if yards then sound = sound .. string.format(" (~%.0f yd)", yards) end
     end
-    local display = settings.showDockmasters and ns.Plates.Describe(id, all) or "dockmaster boards off"
+    local display
+    if path and not settings.showCaptains then display = "captain boards off"
+    elseif not path and not settings.showDockmasters then display = "dockmaster boards off"
+    else display = ns.Plates.Describe(id, all) end
     if stop and not settings.showAllFactions and not visible(all, ns.Routes.PlayerFaction())[key] then
         display = "opposing faction hidden · /doclock factions on"
     elseif screenStops[key] then
         display = display .. " · on screen"
     end
-    message(string.format("NPC %s · map %s · service %s · side %s · age %s · %s · %s · %s%s",
+    write(string.format("NPC %s · map %s · service %s · side %s · age %s · %s · %s · %s%s",
         id or "unavailable", mapID(), service or "unmapped", side or "-",
         age and (age .. "s") or "unknown", source, sharingStatus(), display, sound))
-    if stop and stop.tramInside then
-        message("Facing down the tunnel · " .. side .. " track · " .. stop.state.text)
+    if stop and stop.captain then
+        write("Captain · " .. stop.destination .. " · " .. stop.state.text)
+    elseif stop and stop.tramInside then
+        write("Facing down the tunnel · " .. side .. " track · " .. stop.state.text)
     elseif boards and #boards > 1 then
         for i = #boards, 1, -1 do
             local row = all[ns.Signs.StopOf(boards[i]) or boards[i]]
             if row then
                 local ageText = row.state.age and (" · age " .. row.state.age .. "s") or ""
-                message(row.destination .. " · " .. row.state.text .. ageText)
+                write(row.destination .. " · " .. row.state.text .. ageText)
             end
         end
     end
@@ -307,22 +359,44 @@ local function signsChanged()
 end
 ns.SignsChanged = signsChanged
 
-local function listSigns()
+local function listSigns(write)
     local list = ns.Signs.List()
     if #list == 0 then
-        message("No signs yet. Target any NPC and type /doclock sign <stop>.")
+        write("No signs yet. Target any NPC and type /doclock sign <stop>.")
         return
     end
     for i, sign in ipairs(list) do
-        message(i .. ". " .. ns.Signs.Describe(sign) .. (sign.zone and (" · " .. sign.zone) or ""))
+        write(i .. ". " .. ns.Signs.Describe(sign) .. (sign.zone and (" · " .. sign.zone) or ""))
     end
-    message("/doclock unsign 2 removes sign 2. /doclock signs clear removes all. Also in /doclock settings.")
+    if write == message then
+        message("/doclock unsign 2 removes sign 2. /doclock signs clear removes all. Also in /doclock settings.")
+    end
 end
+
+-- Reports use the same readers as the chat commands. None of these
+-- actions request timings, change settings or reset the player's data.
+local reports = {
+    { "Target", debugTarget },
+    { "Calibration", calibrationReport },
+    { "Sharing", function(write)
+        write(sharingReport())
+        if ns.SharingStats then ns.SharingStats.Report(write, sharingStatus()) end
+    end },
+    { "Tram", function(write) write(ns.Standalone.TramStatus(false)) end },
+    { "Signs", listSigns },
+    { "Position", function(write)
+        local x, y, map = ns.Routes.PlayerPosition()
+        write("Zone map " .. mapID())
+        write(x and string.format("Player position %.2f, %.2f · world map %d", x, y, map)
+            or "Player position unavailable")
+    end },
+}
 
 -- "all" opts in to the whole creature ID. Accept the old "only" suffix
 -- as an alias for the new single-spawn default.
 local function placeSign(cmd, arg)
     local target = ns.Signs.Target("target")
+    if cmd == "captain" then return ns.Signs.PlaceCaptain(target, arg) end
     if cmd == "bind" then
         local key = ns.Routes.Auberdine[arg]
         if not key then return "Use /doclock bind north, west or south, or /doclock sign <stop> for any stop." end
@@ -362,6 +436,7 @@ local function removeSign(cmd, arg)
 end
 
 SLASH_DOCKOCLOCK1 = "/doclock"
+SLASH_DOCKOCLOCK2 = "/docklock"
 SlashCmdList.DOCKOCLOCK = function(input)
     local cmd, arg = input:lower():match("^%s*(%S*)%s*(.-)%s*$")
     local number = tonumber(arg)
@@ -381,9 +456,9 @@ SlashCmdList.DOCKOCLOCK = function(input)
         ns.Station.Toggle()
     elseif cmd == "world" then
         message(ns.World.Command(arg, active, inWorld))
-    elseif cmd == "sign" or cmd == "bind" or cmd == "unsign" or cmd == "unbind" then
+    elseif cmd == "sign" or cmd == "bind" or cmd == "captain" or cmd == "unsign" or cmd == "unbind" then
         local before = ns.Signs.Version()
-        local action = (cmd == "sign" or cmd == "bind") and placeSign or removeSign
+        local action = (cmd == "unsign" or cmd == "unbind") and removeSign or placeSign
         message(action(cmd, arg))
         if ns.Signs.Version() ~= before then signsChanged() end
     elseif cmd == "signs" then
@@ -392,37 +467,38 @@ SlashCmdList.DOCKOCLOCK = function(input)
             signsChanged()
             message("All signs removed.")
         else
-            listSigns()
+            listSigns(message)
         end
     elseif cmd == "stops" then
         local parts = {}
         for i, stop in ipairs(ns.Signs.Stops()) do parts[#parts + 1] = i .. ". " .. stop.text end
-        message("Stops for /doclock sign: " .. table.concat(parts, " · "))
+        message("Stops for /doclock sign and /doclock captain · " .. table.concat(parts, " · "))
     elseif cmd == "settings" then
         if not ns.Options.Open() then
-            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/map/factions on/off, station/billboard/screen/map 50–150.")
+            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/captains/map/factions on/off, station/billboard/screen/map 50–150.")
         end
     elseif cmd == "anchor" then
         local changed = ns.Options.Change(cmd, arg)
         local status = string.format("Screen position X %d · Y %d down from top", settings.screenX, settings.screenY)
         if not changed then status = status .. " · /doclock anchor X Y or /doclock anchor reset" end
         message(status)
-    elseif ((cmd == "screen" or cmd == "map") and not number) or cmd == "dockmasters" or cmd == "factions" or cmd == "fallback" then
+    elseif ((cmd == "screen" or cmd == "map") and not number) or cmd == "dockmasters" or cmd == "captains" or cmd == "factions" or cmd == "fallback" then
         local key = cmd == "fallback" and "screen" or cmd
         local changed = (arg == "on" or arg == "off") and ns.Options.Change(key, arg)
         local status = "Screen board " .. (settings.showDockBoard and "on" or "off")
             .. " · dockmaster boards " .. (settings.showDockmasters and "on" or "off")
+            .. " · captain boards " .. (settings.showCaptains and "on" or "off")
             .. " · map boards " .. (settings.showMapBoards and "on" or "off")
             .. " · all factions " .. (settings.showAllFactions and "on" or "off")
         if not changed then status = status .. " · /doclock " .. key .. " on/off" end
         message(status)
     elseif cmd == "station" or cmd == "billboard" or cmd == "screen" or cmd == "map" then
         local changed = ns.Options.Change(cmd, arg)
-        local status = string.format("Station board %d%% · overhead boards %d%% · screen boards %d%% · map boards %d%%",
+        local status = string.format("Station board %d%% · dockmaster boards %d%% · screen boards %d%% · map boards %d%%",
             settings.stationScale, settings.billboardScale, settings.screenScale, settings.mapScale)
         if cmd == "billboard" then
-            status = status .. (settings.billboardScreen and " · overhead boards use fixed screen size" or
-                string.format(" · overhead boards %.2f yd wide", ns.WorldCamera.BOARD_YARDS*settings.billboardScale/100))
+            status = status .. (settings.billboardScreen and " · dockmaster boards use fixed screen size" or
+                string.format(" · dockmaster boards %.2f yd wide", ns.WorldCamera.BOARD_YARDS*settings.billboardScale/100))
             if not changed then status = status .. " · /doclock billboard 50–150, world or screen" end
         elseif not changed then
             status = status .. " · /doclock " .. cmd .. " 50–150"
@@ -438,7 +514,13 @@ SlashCmdList.DOCKOCLOCK = function(input)
         end
         message(status)
     elseif cmd == "debug" then
-        debugTarget()
+        if arg == "chat" or not ns.Debug then
+            debugTarget(message)
+        else
+            ns.Debug.Open(reports)
+        end
+    elseif cmd == "calibration" then
+        calibrationReport(message)
     elseif cmd == "tram" then
         message(ns.Standalone.TramStatus(arg == "reset"))
         if arg == "reset" then changed() end
@@ -459,6 +541,6 @@ SlashCmdList.DOCKOCLOCK = function(input)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, tram [reset], world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, offset 0–100, sync on/off/stats/reset")
+        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, captains on/off, captain [stop], map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, tram [reset], world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, calibration, offset 0–100, sync on/off/stats/reset")
     end
 end

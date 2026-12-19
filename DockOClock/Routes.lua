@@ -71,6 +71,14 @@ function Routes.Attendant(creatureID)
     if stop then return stop[1], stop[2] end
 end
 
+-- A captain travels the full circuit and has no fixed shore position.
+-- Map only confirmed passenger NPCs, never a range of adjacent IDs.
+Routes.Captains = {
+    [280528] = "path-11167", -- Captain Undertow, Menethil Harbor / Southshore / Auberdine
+    [280602] = "path-293", -- Auberdine / Rut'theran Village, Forever PTR
+    [280604] = "path-11616", -- Captain Mistshade, Auberdine / Stormwind Harbor
+}
+
 -- The camera needs the actual attendant, even where a pier position is
 -- good enough for volume and approach detection.
 local spawns = {

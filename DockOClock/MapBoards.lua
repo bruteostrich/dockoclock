@@ -19,11 +19,14 @@ for _, id in pairs(zones) do supported[id] = true end
 for _, id in pairs(continents) do supported[id] = true end
 local number = ns.WorldCamera.Number
 local min, max = math.min, math.max
-local HEIGHT, GAP = 22, 12
+local WIDTH, HEIGHT, GAP = 58, 20, 9
+local DETAIL_HEIGHT, DETAIL_GAP = 68, 6
 local gold, green, gray = {1, .81, .44}, {.53, .94, .69}, {.73, .79, .81}
+local ivory = {1, .97, .87}
 local layer, canvas, settings, mapID, faction, width, height, lastScale
 local cards, visible = {}, {}
 local nextSnapshot, retryBounds = 0, false
+local detail, hovered
 
 -- Paths and GetWorldPosFromMapPos use north, west in yards. Sample the
 -- open map once per change, even when the player is on a different continent.
@@ -38,19 +41,8 @@ local function bounds(id)
     return instance, north, west, 2 * (north - x), 2 * (west - y)
 end
 
-local function create(key, path)
-    local frame = CreateFrame("Frame", nil, layer)
+local function cabinet(frame)
     frame:EnableMouse(false)
-    local name = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    name:SetText(ns.Standalone.Stop(key).destination)
-    name:SetTextColor(1, .97, .87)
-    name:SetPoint("LEFT", frame, "LEFT", 6, 0)
-    local w = math.ceil(name:GetStringWidth()) + 67
-    frame:SetSize(w, HEIGHT)
-    local lead = frame:CreateLine(nil, "BACKGROUND")
-    lead:SetColorTexture(.97, .74, .33, 1)
-    lead:SetThickness(1.5)
-    lead:SetEndPoint("CENTER", frame, 0, 0)
     local rim = frame:CreateTexture(nil, "BORDER")
     rim:SetAllPoints(frame)
     rim:SetColorTexture(.65, .48, .24, 1)
@@ -58,6 +50,16 @@ local function create(key, path)
     face:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
     face:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
     face:SetColorTexture(.045, .060, .068, 1)
+end
+
+local function create(key, path)
+    local frame = CreateFrame("Frame", nil, layer)
+    cabinet(frame)
+    frame:SetSize(WIDTH, HEIGHT)
+    local lead = frame:CreateLine(nil, "BACKGROUND")
+    lead:SetColorTexture(.97, .74, .33, 1)
+    lead:SetThickness(1.5)
+    lead:SetEndPoint("CENTER", frame, 0, 0)
     local dot = frame:CreateTexture(nil, "ARTWORK")
     dot:SetSize(6, 6)
     dot:SetColorTexture(.10, .08, .04, 1)
@@ -66,13 +68,95 @@ local function create(key, path)
     center:SetPoint("CENTER", dot, "CENTER")
     center:SetColorTexture(1, .80, .37, 1)
     return {
-        key = key, path = path, frame = frame, lead = lead, dot = dot, w = w, active = {},
-        tildeBox = {x = w - 55, y = 4, w = 7, h = 14, gap = 0},
-        clockBox = {x = w - 47, y = 4, w = 42, h = 14, gap = 1},
+        key = key, path = path, frame = frame, lead = lead, dot = dot, active = {},
+        tildeBox = {x = 4, y = 3, w = 7, h = 14, gap = 0},
+        clockBox = {x = 12, y = 3, w = 42, h = 14, gap = 1},
     }
 end
 
+-- One shared, mouse-transparent panel outside the scrolling canvas. It
+-- never resizes a pin or takes ownership of another addon's GameTooltip.
+local function createDetail()
+    local frame = CreateFrame("Frame", nil, UIParent)
+    cabinet(frame)
+    frame:SetFrameStrata("TOOLTIP")
+    frame:SetClampedToScreen(true)
+    local function line(font, y, color)
+        local text = frame:CreateFontString(nil, "ARTWORK", font)
+        text:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
+        text:SetTextColor(color[1], color[2], color[3])
+        return text
+    end
+    frame.route = line("GameFontNormal", 9, gold)
+    frame.times = line("GameFontHighlight", 28, gray)
+    frame.source = line("GameFontHighlightSmall", 48, gray)
+    return frame
+end
+
+local kinds = { boat = "Boat", zeppelin = "Zeppelin", airship = "Skycutter" }
+local sources = { ["local"] = "Local observation", peer = "Player report", voyager = "Voyager" }
+local function showDetail(card)
+    if not detail then detail = createDetail() end
+    local info = ns.Standalone.Stop(card.key)
+    local record = card.record
+    local source = record and (sources[record.source] or record.source) or "No timing"
+    local times, color = "Waiting for timing", gray
+    if record then
+        local dock = card.arrival == 0 and "Boarding" or "Docks in " .. ns.Timing.Format(card.arrival)
+        times = dock .. "  ·  Departs in " .. ns.Timing.Format(card.departure)
+        color = card.arrival == 0 and green or ivory
+        if not record.verified then
+            source = source .. " estimate"
+            if record.uncertainty then source = source .. " (±" .. record.uncertainty .. "s)" end
+        elseif record.calibration and record.calibration.period then
+            source = source .. " · Calibrated"
+        end
+    end
+    detail.route:SetText(info.stop.name .. " to " .. info.destination)
+    detail.times:SetText(times)
+    detail.times:SetTextColor(color[1], color[2], color[3])
+    detail.source:SetText(kinds[info.kind] .. " · " .. source)
+    detail:SetSize(math.ceil(max(detail.route:GetStringWidth(), detail.times:GetStringWidth(),
+        detail.source:GetStringWidth())) + 20, DETAIL_HEIGHT)
+    local top = card.frame:GetTop()
+    local above = number(top) and top * card.frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        + DETAIL_HEIGHT + DETAIL_GAP <= UIParent:GetHeight()
+    detail:ClearAllPoints()
+    if above then detail:SetPoint("BOTTOM", card.frame, "TOP", 0, DETAIL_GAP)
+    else detail:SetPoint("TOP", card.frame, "BOTTOM", 0, -DETAIL_GAP) end
+    detail:Show()
+end
+
+local function hover(card)
+    if card == hovered then return end
+    hovered = card
+    if card then showDetail(card) elseif detail then detail:Hide() end
+end
+
+-- IsMouseOver also hits clipped frames and frames behind other windows.
+-- Only check focus ancestry when the cursor actually touches a timer.
+local function overMap()
+    local scroll = WorldMapFrame.ScrollContainer or canvas
+    if not scroll:IsMouseOver() then return false end
+    local focus
+    if GetMouseFoci then
+        local list = GetMouseFoci()
+        focus = list and list[1]
+    elseif GetMouseFocus then
+        focus = GetMouseFocus()
+    else
+        return true
+    end
+    while focus do
+        if focus == scroll then return true end
+        if focus.IsForbidden and focus:IsForbidden() then return false end
+        focus = focus:GetParent()
+    end
+    return false
+end
+
 local function clear()
+    hover(nil)
     for i = #visible, 1, -1 do
         local card = visible[i]
         ns.Display.ResetFields(card)
@@ -116,19 +200,19 @@ end
 -- Keep each marker at the actual pier. Try nearby label positions without
 -- covering neighboring piers or the boards already placed above them.
 local function place(card, index, scale)
-    local x, y, w = card.u * width, card.v * height, card.w
+    local x, y = card.u * width, card.v * height
     local left, top, best
     local function try(a, b)
-        a = max(2, min(a, width - w - 2))
+        a = max(2, min(a, width - WIDTH - 2))
         b = max(2, min(b, height - HEIGHT - 2))
         local score = 0
         for i, other in ipairs(visible) do
-            if i < index and a < other.left + other.w + 3 and a + w + 3 > other.left
+            if i < index and a < other.left + WIDTH + 3 and a + WIDTH + 3 > other.left
                 and b < other.top + HEIGHT + 3 and b + HEIGHT + 3 > other.top then
                 score = score + 10
             end
             local px, py = other.u * width, other.v * height
-            if px > a - 8 and px < a + w + 8 and py > b - 8 and py < b + HEIGHT + 8 then
+            if px > a - 8 and px < a + WIDTH + 8 and py > b - 8 and py < b + HEIGHT + 8 then
                 score = score + 1
             end
         end
@@ -138,10 +222,10 @@ local function place(card, index, scale)
     for step = 0, 6 do
         local d = GAP + step * (HEIGHT + 3)
         local above, below = y - HEIGHT - d, y + d
-        if try(x - w/2, above) or try(x - w/2, below)
-            or try(x + d, y - HEIGHT/2) or try(x - w - d, y - HEIGHT/2)
-            or try(x + GAP, above) or try(x - w - GAP, above)
-            or try(x + GAP, below) or try(x - w - GAP, below) then break end
+        if try(x - WIDTH/2, above) or try(x - WIDTH/2, below)
+            or try(x + d, y - HEIGHT/2) or try(x - WIDTH - d, y - HEIGHT/2)
+            or try(x + GAP, above) or try(x - WIDTH - GAP, above)
+            or try(x + GAP, below) or try(x - WIDTH - GAP, below) then break end
     end
     card.left, card.top = left, top
     card.frame:SetScale(scale)
@@ -158,16 +242,25 @@ local function paint(server, now, instant)
     end
     for _, card in ipairs(visible) do
         local record = ns.Standalone.Record(card.path)
+        card.record = record
         local clock, color, estimate = "--:--", gray, ""
         if record then
             local arrival, departure = ns.Standalone.Predict(card.key, record, server)
+            card.arrival, card.departure = arrival, departure
             clock = string.format("%02d:%02d", math.floor(departure/60), departure%60)
             color = arrival == 0 and green or gold
             if not record.verified then estimate = "~" end
         end
+        -- Center confirmed clocks once the estimate marker disappears.
+        local x = estimate == "" and 8 or 12
+        if card.clockBox.x ~= x then
+            card.clockBox.x = x
+            if card.clock then card.clock.text = nil end
+        end
         -- Only the time flaps move. Map activity never enters the audio path.
         ns.Display.Field(card, "tilde", card.tildeBox, estimate, color, now, 0)
         ns.Display.Field(card, "clock", card.clockBox, clock, color, now, instant and 0 or nil)
+        if hovered == card then showDetail(card) end
     end
 end
 
@@ -206,9 +299,12 @@ end
 local function onUpdate()
     update()
     local now = GetTime()
+    local hit
     for _, card in ipairs(visible) do
         if next(card.active) then ns.Display.AdvanceFields(card, now) end
+        if card.frame:IsMouseOver() then hit = card end
     end
+    hover(hit and overMap() and hit or nil)
 end
 
 function MapBoards.Hide()

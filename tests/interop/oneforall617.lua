@@ -1,4 +1,5 @@
--- Compare Dock O'Clock with the installed addon's own landmark clock.
+-- Use the installed OneForAll as an independent reference. Dock O'Clock
+-- should give the same estimates with or without the global present.
 local ns, _, root = ...
 local function noop() end
 local client, api = {}, {
@@ -16,16 +17,18 @@ function GetServerTime() return server end
 ns.Ledger.Open({}, "Harbor")
 
 -- Look up each pier by its origin map and next destination, independently
--- of the internal route IDs and stop order used by the adapter.
+-- of the internal route IDs and stop order used by the addon.
+-- OneForAll 6.18 lists Zephras on its zone map instead of its continent.
+local zephras = client.TRANSPORT_TIMES.at["2521:Dalaran, Alterac Mountains"] and 2521 or 2665
 local landmarks = {
     ["boat-menethil-southshore:a"] = { 1437, "Southshore, Hillsbrad Foothills" },
     ["boat-southshore-auberdine:a"] = { 1424, "Auberdine, Darkshore" },
     ["boat-auberdine-menethil:a"] = { 1439, "Menethil Harbor, Wetlands" },
     ["boat-tanaris-powderfuse:a"] = { 1446, "Powderfuse Port, Riverglades" },
     ["boat-tanaris-powderfuse:b"] = { 2548, "Steamwheedle Port, Tanaris" },
-    ["airship-zephras-dalaran:a"] = { 2665, "Dalaran, Alterac Mountains" },
+    ["airship-zephras-dalaran:a"] = { zephras, "Dalaran, Alterac Mountains" },
     ["airship-zephras-dalaran:b"] = { 1416, "Valanaar, Zephras Isle" },
-    ["airship-zephras-mulgore:a"] = { 2665, "Skywatcher Plateau, Mulgore" },
+    ["airship-zephras-mulgore:a"] = { zephras, "Skywatcher Plateau, Mulgore" },
     ["airship-zephras-mulgore:b"] = { 1412, "Valanaar, Zephras Isle" },
     ["boat-stormwind-auberdine:a"] = { 1453, "Auberdine, Darkshore" },
     ["boat-stormwind-auberdine:b"] = { 1439, "Stormwind Harbor, Stormwind City" },
@@ -45,7 +48,17 @@ local landmarks = {
     ["boat-feathermoon:b"] = { 1444, "Feathermoon Stronghold, Feralas" },
 }
 
-local function expected(map, dest)
+local function expected(key, map, dest)
+    -- The Horde Skycutter has a measured 378.5 s loop. OneForAll uses
+    -- a different period and boarding interval. Never substitute it.
+    if key == "airship-zephras-mulgore:a" or key == "airship-zephras-mulgore:b" then
+        local origin = math.floor((server - 1) * 1000.0 / 2^32) * 2^32
+        local phase = (server * 1000.0 - origin - 2653) % 378500
+        local depart = key == "airship-zephras-mulgore:a" and 223390 or 60295
+        local wait = (depart - phase) % 378500
+        if wait == 0 then wait = 378500 end
+        return math.ceil(math.max(0, wait - 60295) / 1000), math.ceil(wait / 1000)
+    end
     local state, seconds = client.TransportTime(map, dest, server)
     if state == "dock" then return 0, math.ceil(seconds) end
     assert(state == "away", dest)
@@ -62,19 +75,19 @@ local function check(now)
     local rows, seen = ns.Departures.List(server), {}
     local arrivals = {}
     for _, trip in ipairs(ns.Departures.List(server, false, true)) do
-        assert(not arrivals[trip.arrivalKey] and trip.unconfirmed and trip.source == "OneForAll")
+        assert(not arrivals[trip.arrivalKey] and trip.unconfirmed and trip.source == "Server clock")
         arrivals[trip.arrivalKey] = trip
     end
-    assert(#rows == 25, "Expected a OneForAll estimate at every stop")
+    assert(#rows == 25, "Expected a built-in estimate at every stop")
     for _, row in ipairs(rows) do
         local key = row.key
         local landmark = assert(landmarks[key], key)
         assert(not seen[key], key)
         seen[key] = true
         local record = assert(ns.Standalone.Record(row.path))
-        assert(record.source == "OneForAll" and record.verified == false and not ns.Ledger.Get(row.path))
+        assert(record.source == "Server clock" and record.verified == false and not ns.Ledger.Get(row.path))
         assert(row.source == record.source and row.unconfirmed)
-        local arrival, departure = expected(landmark[1], landmark[2])
+        local arrival, departure = expected(key, landmark[1], landmark[2])
         local a, d = ns.Standalone.Predict(key, record, server)
         assert(a == arrival and d == departure, key .. " at " .. server)
         assert(row.seconds == departure and row.boarding == (arrival == 0), key)
@@ -87,6 +100,43 @@ end
 local wrap = math.floor(419 * 2^32 / 1000)
 for offset = -1, 2 do check(wrap + offset) end
 for offset = 15, 510, 15 do check(wrap + offset) end
+
+-- Repeat on a fresh login with no other addon. A ride aligned with the
+-- reference before rollover should still agree weeks later.
+_G.OneForAll = nil
+ns.Ledger.Open({}, "Elsewhere")
+for _, offset in ipairs({-1, 0, 1, 2, 86400, 30 * 86400}) do check(wrap + offset) end
+local corrected = 0
+for key, landmark in pairs(landmarks) do
+    local info = ns.Standalone.Stop(key)
+    local path = ns.Paths[info.path]
+    local data = client.TRANSPORT_TIMES
+    local ref = data.at[landmark[1] .. ":" .. landmark[2]][1]
+    local schedule = data.routes[ref[1]]
+    local pier = schedule[ref[2]]
+    local estimate = assert(ns.ServerClock.Get(info.path))
+    if info.path == "path-11457" then
+        assert(path.period == 378500 and schedule.period == 346.75970 and not estimate.uncertainty)
+    else
+        corrected = corrected + 1
+        assert(path.serverClock and estimate.uncertainty == schedule.q, key)
+        assert(math.abs(path.period - schedule.period * 1000) < 0.001, key)
+        assert(math.abs(info.stop.arrival - pier[1] * 1000) < 0.001, key)
+        assert(math.abs(info.stop.departure - pier[2] * 1000) < 0.001, key)
+        server = wrap - 86400
+        assert(ns.Ledger.Observe(info.path, ns.Standalone.ClockOrigin(server)))
+        local ride = ns.Standalone.Record(info.path)
+        assert(ride.source == "local" and ride.periodMs == path.period)
+        for _, offset in ipairs({-1, 0, 1, 2, 86400, 30 * 86400}) do
+            server = wrap + offset
+            local arrival, departure = expected(key, landmark[1], landmark[2])
+            local a, d = ns.Standalone.Predict(key, ride, server)
+            assert(a == arrival and d == departure, key .. " at " .. server)
+        end
+    end
+end
+assert(corrected == 23)
+_G.OneForAll = client
 
 -- The two platforms swap north and south. Check every second of an
 -- entire tram loop on each side of the server counter rollover.

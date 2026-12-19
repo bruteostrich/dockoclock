@@ -118,8 +118,22 @@ function Signs.SentinelPost(post, active, guid)
 end
 
 local byKey, anchors = {}, {}
+-- A captain has one stable board across ports, separate from every shore
+-- board. The stop saved in a custom binding only identifies the circuit.
+local captainPaths, captainBoards = {}, {}
+local function registerCaptain(npc, path)
+    captainPaths[npc] = path
+    captainBoards[npc] = { "captain:" .. npc }
+end
+
+function Signs.Captain(npc)
+    if captainBoards[npc] then return captainPaths[npc], captainBoards[npc][1] end
+end
+
 local function reindex()
     byKey, anchors = {}, {}
+    captainPaths, captainBoards = {}, {}
+    for npc, path in pairs(ns.Routes.Captains) do registerCaptain(npc, path) end
     Signs.SelectSentinel()
     for pier, keys in pairs(automatic) do byKey[keys[1]] = ns.Routes.Auberdine[pier] end
     for _, sign in ipairs(list) do
@@ -127,8 +141,12 @@ local function reindex()
         -- Also repair older saves where a previous edit left a stale tag.
         if sign.pier ~= nil and ns.Routes.Auberdine[sign.pier] ~= sign.stop then sign.pier = nil end
         if sign.all or not ns.Routes.ValidPosition(sign.anchor) then sign.anchor = nil end
-        local key = displayKey(sign)
-        byKey[key], anchors[key] = sign.stop, sign.anchor
+        if sign.captain and sign.all then
+            registerCaptain(sign.npc, ns.Standalone.Stop(sign.stop).path)
+        else
+            local key = displayKey(sign)
+            byKey[key], anchors[key] = sign.stop, sign.anchor
+        end
     end
     changed()
 end
@@ -230,6 +248,7 @@ end
 -- One board per stop on this nameplate. Keep overlapping records for
 -- removal, but prefer a built-in board, then a specific sign, then "all".
 function Signs.Keys(id, guid, base, unit)
+    base = captainBoards[id] or base
     if id == 6086 and selectedPier and guid and guid == selectedGUID and not selectedSign then
         base = automatic[selectedPier]
     end
@@ -241,7 +260,7 @@ function Signs.Keys(id, guid, base, unit)
         and entry.unique == unique then return entry.keys end
     local keys, slots
     for _, sign in ipairs(list) do
-        if covers(sign, id, guid, unique) then
+        if not sign.captain and covers(sign, id, guid, unique) then
             if not keys then
                 keys, slots = {}, {}
                 if base then
@@ -276,7 +295,7 @@ end
 function Signs.StopKeys()
     local seen, keys = {}, {}
     for _, sign in ipairs(list) do
-        if not seen[sign.stop] then
+        if not sign.captain and not seen[sign.stop] then
             seen[sign.stop] = true
             keys[#keys + 1] = sign.stop
         end
@@ -345,8 +364,17 @@ function Signs.FindStop(query, active)
     return nil, "Several stops match. Use the number: " .. table.concat(names, ", ")
 end
 
+function Signs.RouteText(sign)
+    if not sign.captain then return Signs.StopText(sign.stop) end
+    local path = ns.Paths[ns.Standalone.Stop(sign.stop).path]
+    local ports = {}
+    for i, stop in ipairs(path.stops) do ports[i] = stop.name end
+    return table.concat(ports, " / ")
+end
+
 local function describe(sign)
     local who = sign.name or ("NPC " .. sign.npc)
+    if sign.captain then return who .. " (captain, NPC " .. sign.npc .. ") follows " .. Signs.RouteText(sign) end
     local pier = Signs.SentinelPier(sign)
     if pier then
         who = who .. " · one guard at the " .. pier .. " pier"
@@ -357,6 +385,43 @@ local function describe(sign)
     return who .. " shows " .. Signs.StopText(sign.stop)
 end
 Signs.Describe = describe
+
+-- Use the vessel center, not a shore attendant or the extended screen
+-- radius. At a shared pier ask for the stop number if a ship is ambiguous.
+function Signs.PlaceCaptain(target, query)
+    local npc = target.id
+    if not npc then return "Target the ship’s captain first." end
+    if ns.Routes.Captains[npc] then return "This captain already has a built-in board." end
+    if ns.Routes.BoardKeys(npc) or npc == 6086 then return "Target the captain aboard the ship." end
+    local key, problem
+    if query ~= "" then
+        key, problem = Signs.FindStop(query)
+        if not key then return problem end
+    else
+        local x, y, map = ns.Routes.PlayerPosition()
+        for _, path in pairs(ns.Paths) do
+            for _, stop in ipairs(path.stops) do
+                if x and stop.map == map and (x-stop.dockX)^2 + (y-stop.dockY)^2 <= 35^2 then
+                    if key then return "Several ships are nearby. Use /doclock captain <stop number> from /doclock stops." end
+                    key = stop.id .. ":" .. stop.side
+                end
+            end
+        end
+        if not key then return "Stand aboard while docked or use /doclock captain <stop number> from /doclock stops." end
+    end
+    for _, sign in ipairs(list) do
+        if sign.captain and sign.npc == npc then
+            sign.stop = key
+            reindex()
+            return describe(sign) .. "."
+        end
+    end
+    settings.signSeq = settings.signSeq + 1
+    local sign = { id = settings.signSeq, npc = npc, name = target.name, captain = true, all = true, stop = key }
+    list[#list + 1] = sign
+    reindex()
+    return describe(sign) .. ". Remove it with /doclock unsign " .. #list .. "."
+end
 
 -- QuestieDB lists spawn points by creature ID. Use the player's position
 -- to distinguish nearby copies once, when the sign is placed.
@@ -401,7 +466,7 @@ function Signs.Place(stop, all, target, pier)
         if atPost and not binding and not sign.pier and Signs.SentinelPier(sign) == post then
             binding = i
         end
-        if sign.stop == stop and (post and sign.guid == guid or not post and covers(sign, id, guid, unique))
+        if not sign.captain and sign.stop == stop and (post and sign.guid == guid or not post and covers(sign, id, guid, unique))
             and sign.npc == id and sign.pier == pier
             and (sign.all == true) == all then
             if anchor then
@@ -466,7 +531,12 @@ function Signs.Step(index, delta)
     if not sign then return end
     local all = Signs.Stops()
     local i = stopIndex(sign.stop) or 1
-    sign.stop = all[(i - 1 + delta) % #all + 1].key
+    local start = i
+    local original = ns.Standalone.Stop(sign.stop).path
+    repeat
+        i = (i - 1 + delta) % #all + 1
+        sign.stop = all[i].key
+    until not sign.captain or i == start or ns.Standalone.Stop(sign.stop).path ~= original
     reindex()
     return sign
 end

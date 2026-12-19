@@ -167,6 +167,18 @@ local function check(destination, countdown, plate)
     assert(plate and row.parent == plate and row.anchor == plate)
     return row
 end
+local function checkEstimate(destination, plate)
+    local row = assert(label(destination), "missing " .. destination)
+    assert(row.state.unconfirmed and row.countdown:match(" in ~%d+:%d%d$"), row.countdown)
+    assert(row.parent == plate and row.anchor == plate)
+    return row
+end
+-- Let the live digit finish flipping before checking for an opening roll.
+local function finishDigitFlip(row)
+    clock = clock + .25
+    row:onUpdate(.25)
+    assert(not row.onUpdate)
+end
 local function attach(unit, id)
     local plate = { namePlateUnitToken = unit, shown = true }
     function plate:IsVisible() return self.shown end
@@ -205,7 +217,7 @@ command("test")
 assert(#messages == 6 and messages[6]:find("PREVIEW") and messages[6]:lower():find("closed"))
 assert(#frames == 1)
 guids.target = secret
-command("debug")
+command("debug chat")
 local debugMessage = messages[#messages]
 assert(debugMessage:find("unavailable") and not debugMessage:find("9559") and debugMessage:find("standalone"))
 command("offset 26")
@@ -232,8 +244,8 @@ assert(DockOClockDB.sound == "board" and #messages == beforeInvalid + 1)
 command("sound all")
 assert(DockOClockDB.sound == "all" and DockOClockDB.tick == true)
 
--- The billboard starts with no estimate. A real VYF1 event reaches the
--- clock on the next tick. A single public report can't turn it green.
+-- The billboard starts on the server clock. A real VYF1 event replaces
+-- it on the next tick. A single public report can't turn it green.
 local sent, prefixes = {}, {}
 local x, y, map = -14298.1, 539.4, 0
 function UnitPosition() return x, y, 0, map end
@@ -263,7 +275,8 @@ assert(driver.events.CHAT_MSG_ADDON and sent.GUILD:find("~RR|", 1, true))
 assert(DockOClockDB.fallback == nil and #frames == 1, "legacy fallback survived login")
 local grizzlowe = attach(one, 9559)
 fire("NAME_PLATE_UNIT_ADDED", one)
-local opening = check("Ratchet", "Waiting for timing", grizzlowe)
+local opening = check("Ratchet", "Arrives in ~3:49", grizzlowe)
+assert(not next(DockOClockSightings.Harbor))
 assert(opening.onUpdate, "expected the opening roll")
 local initialCrops = opening.crops
 local ep = math.floor(((GetServerTime() * 1000.0 - 240000) % 350818) / 1000 + 0.5)
@@ -296,6 +309,8 @@ x, y = -14298.1, 539.4
 fire("PLAYER_ENTERING_WORLD")
 assert(label("Ratchet").countdown:find("Arrives in", 1, true))
 assert(#messages == 2)
+command("calibration")
+assert(messages[#messages]:find("Ratchet / Booty Bay · 1 sample · 350.822 s · reference", 1, true))
 -- A new UI session without Voyager reuses the saved calibration.
 local elapsed = clock
 function GetServerTime() return 1797350400 + elapsed + math.floor(clock) end
@@ -311,21 +326,25 @@ x, y, map = -6939.9, -4883.1, 1
 local steamfizzle = attach(one, 260405)
 local sadi = attach(two, 260359)
 fire("PLAYER_ENTERING_WORLD")
-check("Powderfuse Port", "Waiting for timing", steamfizzle)
+check("Powderfuse Port", "Arrives in ~2:14", steamfizzle)
 checkBillboards(1)
 guids.target = guids[one]
-command("debug")
+command("debug chat")
 assert(messages[#messages]:find("260405", 1, true))
 assert(messages[#messages]:find("boat-tanaris-powderfuse · side a", 1, true))
 x, y, map = -8171, -5745, 0
 fire("PLAYER_ENTERING_WORLD")
-check("Steamwheedle Port", "Waiting for timing", sadi)
+check("Steamwheedle Port", "Leaves in ~1:00", sadi)
 checkBillboards(1)
 plates[two], guids[two] = nil, nil
 fire("NAME_PLATE_UNIT_REMOVED", two)
 checkBillboards(0)
 
 -- Return to the original pier before loading the Voyager-backed session.
+-- Keep the prior ride for the fallback checks below. With no saved
+-- observation, a real live provider outranks the server estimate.
+local previousRide = DockOClockSightings.Harbor["path-241"]
+DockOClockSightings.Harbor["path-241"] = nil
 x, y, map = -14298.1, 539.4, 0
 attach(one, 9559)
 fire("PLAYER_ENTERING_WORLD")
@@ -370,7 +389,7 @@ assert(calls == 1 and #messages == 0)
 local waiting, boarding = "Arrives in 1:24", "Board now · Leaves in 0:38"
 -- Already inside the dock radius, but not yet close enough for WoW to
 -- expose Grizzlowe's plate. The screen board is disabled.
-command("debug")
+command("debug chat")
 assert(messages[1]:find("no target plate", 1, true))
 for _, arg in ipairs({ "bad", "off" }) do
     local before = #messages
@@ -393,7 +412,7 @@ assert(ratchet.displayTitle == " RATCHET ")
 assert(check("Ratchet", waiting, grizzlowe) == ratchet)
 assert(ratchet.onUpdate and ratchet.clears > clears and calls == 1 and #frames == 2)
 checkBillboards(1)
-command("debug")
+command("debug chat")
 for _, part in ipairs({ "9559", "1434", boat, "side a", "83s", "API v1",
     "attached to nameplate1", "NPC plates on", "always show off" }) do
     assert(messages[#messages]:find(part, 1, true))
@@ -431,14 +450,17 @@ assert(label("Ratchet").countdown == boarding)
 plates[two], guids[two] = nil, nil
 fire("NAME_PLATE_UNIT_REMOVED", two)
 check("Ratchet", boarding, grizzlowe)
--- The provider rounds to zero. Fall back to the ride from our previous
--- session, then switch to the live schedule without inferring a departure.
+-- The provider rounds to zero. A saved ride takes precedence while
+-- present. Returning to the API must not infer a departure.
+DockOClockSightings.Harbor["path-241"] = previousRide
 departure = 0
 tick(1)
 check("Ratchet", "Arrives in 4:37", grizzlowe)
+DockOClockSightings.Harbor["path-241"] = nil
 arrival, departure = 252, 290
 tick(1)
 check("Ratchet", "Arrives in 4:12", grizzlowe)
+DockOClockSightings.Harbor["path-241"] = previousRide
 timed = false
 callbacks.FT_TIMETABLE_UPDATED()
 callbacks.FT_CALIBRATED()
@@ -446,6 +468,7 @@ tick(0)
 check("Ratchet", "Arrives in 4:36", grizzlowe)
 assert(calls == 5)
 
+DockOClockSightings.Harbor["path-241"] = nil
 arrival, departure, timed, age = 0, 38, true, 2700
 tick(1)
 check("Ratchet", boarding, grizzlowe)
@@ -600,7 +623,7 @@ x = x + 20
 for i = 1, 3 do tick(1) end
 assert(#played == 4)
 guids.target = guids[one]
-command("debug")
+command("debug chat")
 assert(messages[#messages]:find("audio mid (~20 yd)", 1, true))
 departure = 37
 tick(1)
@@ -769,6 +792,7 @@ x, y, map = -6939.9, -4883.1, 1
 played, stopped, plates, guids = {}, {}, {}, {}
 steamfizzle = attach(one, 260405)
 function steamfizzle:GetEffectiveAlpha() return self.alpha or 1 end
+DockOClockDB.sound = "board" -- isolate opening sounds from the estimated countdown ticks
 command = login(nil)
 checkOpening(1)
 for i = 1, 3 do tick(1) end
@@ -777,7 +801,7 @@ tick(1)
 checkBillboards(0)
 x, steamfizzle.alpha = x - 30, 1
 tick(1)
-assert(check("Powderfuse Port", "Waiting for timing", steamfizzle).onUpdate)
+assert(check("Powderfuse Port", "Arrives in ~2:09", steamfizzle).onUpdate)
 checkOpening(2)
 
 -- Stormwind Harbor's attendant serves the Auberdine boat on side a.
@@ -790,28 +814,29 @@ x, y, map = -8625.16, 1241.52, 0
 local stormwind = attach(one, 276318)
 attach(two, 9559)
 command = login(nil)
-check("Auberdine", "Waiting for timing", stormwind)
+check("Auberdine", "Arrives in ~1:07", stormwind)
 checkBillboards(1)
 guids.target = guids[one]
-command("debug")
+command("debug chat")
 assert(messages[#messages]:find("276318", 1, true))
 assert(messages[#messages]:find(harbor .. " · side a", 1, true))
 assert(messages[#messages]:find("~30 yd", 1, true))
--- At this server time, offset 7 places the ship at the Stormwind pier.
-fire("CHAT_MSG_ADDON", "VYF1", "~RS|ttl=0|d=11616:7:1:abcd", "GUILD", "Crew-Harbor")
+-- Voyage observed 10 s after leaving Auberdine, reported 75 s later
+-- on the original VYF1 timetable. The ship is now at Stormwind.
+fire("CHAT_MSG_ADDON", "VYF1", "~RS|ttl=0|d=11616:7:75:abcd", "GUILD", "Crew-Harbor")
 tick(1)
 check("Auberdine", "Board now · Leaves in 0:42", stormwind)
 plates[one], guids[one] = nil, nil
 fire("NAME_PLATE_UNIT_REMOVED", one)
 checkBillboards(0)
 
--- Voyager supplies a different countdown. The same NPC must never
--- claim the return trip from Auberdine, even with its plate still visible.
+-- Voyager supplies a different countdown. The saved, corrected clock
+-- takes precedence, and the NPC must never claim the return trip.
 stormwind = attach(one, 276318)
 rows = { { id = harbor, side = "a", kind = "boat", distanceYards = 107 } }
 arrival, departure, timed, age = 84, 122, true, 10
 login(api)
-check("Auberdine", waiting, stormwind)
+check("Auberdine", "Board now · Leaves in 0:43", stormwind)
 checkBillboards(1)
 rows[1].distanceYards = 10
 rows[1].side = "b"
@@ -835,7 +860,7 @@ local function checkHarbor(westTime, southTime, northTime)
         and top - middle == 79, "Auberdine boards must not overlap")
 end
 command = login(nil)
-checkHarbor("Arrives in 2:37", "Waiting for timing", "Waiting for timing")
+checkHarbor("Arrives in 0:51", "Arrives in ~1:41", "Arrives in ~1:17")
 checkOpening(1)
 command("billboard 75")
 local bottomScale = label(southPier)
@@ -850,20 +875,20 @@ assert(DockOClockDB.billboardScale == 75)
 command("station 125")
 assert(DockOClockDB.stationScale == 125 and label(west).scale == .75)
 command("billboard 100")
-checkHarbor("Arrives in 2:37", "Waiting for timing", "Waiting for timing")
+checkHarbor("Arrives in 0:51", "Arrives in ~1:41", "Arrives in ~1:17")
 checkOpening(1)
 guids.target = guids[one]
-command("debug")
+command("debug chat")
 local diagnostics = table.concat(messages, "\n")
 for _, part in ipairs({ "12656", west, southPier, northPier }) do
     assert(diagnostics:find(part, 1, true), "missing Auberdine diagnostic for " .. part)
 end
 fire("CHAT_MSG_ADDON", "VYF1", "~RS|ttl=0|d=11167:7:1:abcd", "GUILD", "Crew-Harbor")
 tick(1)
-checkHarbor("Arrives in 2:36", "Arrives in 0:12", "Waiting for timing")
+checkHarbor("Arrives in 0:50", "Arrives in 0:12", "Arrives in ~1:16")
 fire("CHAT_MSG_ADDON", "VYF1", "~RS|ttl=0|d=293:11:1:abcd", "GUILD", "Crew-Harbor")
 tick(1)
-checkHarbor("Arrives in 2:35", "Arrives in 0:11", "Board now · Leaves in 0:05")
+checkHarbor("Arrives in 0:49", "Arrives in 0:11", "Board now · Leaves in 0:05")
 thamarian.behind = true
 fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", one)
 checkBillboards(0)
@@ -871,12 +896,12 @@ for i = 1, 4 do tick(1) end
 local sounds = #played
 thamarian.behind = false
 fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", one)
-checkHarbor("Arrives in 2:31", "Arrives in 0:07", "Board now · Leaves in 0:01")
+checkHarbor("Arrives in 0:45", "Arrives in 0:07", "Board now · Leaves in 0:01")
 assert(#played == sounds and not label(west).onUpdate and not label(southPier).onUpdate
     and not label(northPier).onUpdate, "turning back should restore all three boards quietly")
 
--- Each Voyager query must use the correct service and boarding side.
--- Only the west pier needs its saved time when Voyager returns a placeholder.
+-- The corrected clocks take precedence over Voyager's old countdowns
+-- and its untimed placeholder for the west pier.
 local circuit, tree = "boat-auberdine-menethil", "boat-auberdine-ruttheran"
 local towerServices, towerArrival = api.GetAllServices, api.GetNextArrival
 function api:GetAllServices()
@@ -898,7 +923,15 @@ function api:GetNextArrival(id, side)
 end
 function GetServerTime() return 1797350400 + 7 * 86400 + 6 + math.floor(clock) end
 login(api)
-checkHarbor("Arrives in 2:31", boarding, waiting)
+checkHarbor("Arrives in 0:45", "Arrives in 0:07", "Board now · Leaves in 0:01")
+-- Without saved north and south observations, query each boarding side.
+do
+    local saved = DockOClockSightings.Harbor
+    DockOClockSightings.Harbor = { ["path-11616"] = saved["path-11616"] }
+    login(api)
+    checkHarbor("Arrives in 0:45", boarding, waiting)
+    DockOClockSightings.Harbor = saved
+end
 plates[one], guids[one] = nil, nil
 fire("NAME_PLATE_UNIT_REMOVED", one)
 checkBillboards(0)
@@ -914,12 +947,12 @@ do
     command = login(api)
     assert(DockOClockDB.sentinels == nil and #DockOClockDB.signs == 1 and DockOClockDB.signs[1].guid == guids[two])
     assert(DockOClockDB.signs[1].pier == "west", "migrated pick lost its pier")
-    check(west, "Arrives in 2:31", second)
+    check(west, "Arrives in 0:45", second)
     checkBillboards(1)
     guids.target = guids[two]
     command("bind west")
     assert(messages[#messages]:find("already shows", 1, true))
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("attached to nameplate2", 1, true))
     assert(messages[#messages - 1]:find("Sign 1", 1, true))
     guids.target = guids[one]
@@ -927,13 +960,13 @@ do
     guids.target = guids[three]
     command("bind south")
     checkBillboards(3)
-    check(northPier, waiting, first)
-    check(southPier, boarding, third)
+    check(northPier, "Board now · Leaves in 0:01", first)
+    check(southPier, "Arrives in 0:07", third)
     guids.target = secret
     command("bind west")
     guids.target = guids[one]
     command("bind unknown")
-    check(west, "Arrives in 2:31", second)
+    check(west, "Arrives in 0:45", second)
     local original = guids[two]
     guids[two] = guids[one] .. "different"
     tick(1)
@@ -941,8 +974,8 @@ do
     assert(not label(west))
     guids[one], guids[two] = original, guids[one]
     command = login(api)
-    check(west, "Arrives in 2:31", first)
-    check(northPier, waiting, second)
+    check(west, "Arrives in 0:45", first)
+    check(northPier, "Board now · Leaves in 0:01", second)
     checkBillboards(3)
     local overview = attach(fourth, 12656)
     fire("NAME_PLATE_UNIT_ADDED", fourth)
@@ -956,7 +989,7 @@ do
     command("unbind south")
     command("unbind west")
     checkBillboards(3)
-    check(west, "Arrives in 2:31", overview)
+    check(west, "Arrives in 0:45", overview)
     assert(#DockOClockDB.signs == 0)
 
     -- A custom sign can serve the same departure as a pier pick. Moving
@@ -987,7 +1020,7 @@ do
     end
     command("unbind west")
     checkBillboards(1)
-    check(west, "Arrives in 2:31", second)
+    check(west, "Arrives in 0:45", second)
     assert(#DockOClockDB.signs == 1 and not DockOClockDB.signs[1].pier)
     command("signs clear")
 
@@ -1010,7 +1043,7 @@ command = login(nil)
 checkBillboards(1)
 assert(label("Auberdine").parent == raul and label("Auberdine").countdown ~= "Waiting for timing")
 guids.target = guids[one]
-command("debug")
+command("debug chat")
 assert(messages[#messages]:find("boat-southshore-auberdine · side a", 1, true))
 
 -- Decedra stands up the Theramore pier. Her sign follows her plate even
@@ -1019,7 +1052,7 @@ do
     plates, guids = {}, {}
     x, y, map = -4003.48, -4717.20 + 90, 1
     local doclock, client = login(nil)
-    assert(client.Ledger.Observe("path-292", GetServerTime() * 1000.0 - 246995))
+    assert(client.Ledger.Observe("path-292", GetServerTime() * 1000.0 - 246990))
     tick(1)
     checkBillboards(0)
     local decedra = attach(one, 12716)
@@ -1027,7 +1060,7 @@ do
     checkBillboards(1)
     check("Menethil Harbor", "Board now · Leaves in 0:30", decedra)
     guids.target = guids[one]
-    doclock("debug")
+    doclock("debug chat")
     assert(messages[#messages]:find("boat-menethil-theramore · side b", 1, true))
     fire("NAME_PLATE_UNIT_REMOVED", one)
     checkBillboards(0)
@@ -1041,7 +1074,7 @@ do
     checkBillboards(1)
     check("Theramore", "Arrives in 2:15", adam)
     x, y = -3720.63, -596.35
-    assert(client.Ledger.Observe("path-11167", GetServerTime() * 1000.0 - 62554))
+    assert(client.Ledger.Observe("path-11167", GetServerTime() * 1000.0 - 62526))
     tick(1)
     checkBillboards(1)
     check("Southshore", "Board now · Leaves in 0:40", don)
@@ -1052,7 +1085,7 @@ do
     plates, guids = {}, {}
     x, y, map = 8694.07, 950.01, 1
     local doclock, client = login(nil)
-    assert(client.Ledger.Observe("path-293", GetServerTime() * 1000.0 - 70875))
+    assert(client.Ledger.Observe("path-293", GetServerTime() * 1000.0 - 71033))
     tick(1)
     checkBillboards(0)
     local nessa = attach(one, 10118)
@@ -1060,7 +1093,7 @@ do
     checkBillboards(1)
     check("Auberdine", "Board now · Leaves in 0:30", nessa)
     guids.target = guids[one]
-    doclock("debug")
+    doclock("debug chat")
     assert(messages[#messages]:find("boat-auberdine-ruttheran · side b", 1, true))
     fire("NAME_PLATE_UNIT_REMOVED", one)
     checkBillboards(0)
@@ -1122,7 +1155,7 @@ do
     guids.target = guids.nameplate3
     plates.target = twin
     local before = #messages
-    command("debug")
+    command("debug chat")
     assert(#messages == before + 1, "twin's diagnostics included another guard's sign")
     assert(messages[#messages]:find("different spawn ID", 1, true))
     plates.target = nil
@@ -1188,12 +1221,12 @@ do
     for _, unit in ipairs({ two, "nameplate3" }) do
         guids.target = guids[unit]
         plates.target = unit == two and guard or nil -- GUID alone identifies the twin.
-        command("debug")
+        command("debug chat")
         assert(messages[#messages]:find("attached to " .. unit, 1, true), "debug identified the wrong guard")
     end
     guids.target = secret
     UnitCreatureID = guardID
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("NPC 68 ", 1, true))
     assert(not messages[#messages]:find("attached to nameplate", 1, true), "debug guessed a guard")
     UnitCreatureID = nil
@@ -1260,7 +1293,7 @@ for _, suffix in ipairs({ "", " all" }) do
         local returned = attach(two, 68)
         guids[two] = otherGUID or guids.target
         fire("NAME_PLATE_UNIT_ADDED", two)
-        return check("Ratchet", "Waiting for timing", returned)
+        return checkEstimate("Ratchet", returned)
     end
     assert(not hideForFourSeconds(one, 0).onUpdate, "stationary turn replayed a city sign" .. suffix)
     checkOpening(1)
@@ -1296,7 +1329,7 @@ do
     x, y, map = 529, 419, 0
     command = login(nil)
     checkBillboards(1)
-    check("Zephras Isle", "Waiting for timing", laurain)
+    check("Zephras Isle", "Arrives in ~0:14", laurain)
     local saved = DockOClockSightings.Harbor
     fire("CHAT_MSG_SAY", line, "Arcanist Laurain")
     fire("CHAT_MSG_MONSTER_YELL", line, "Windshapers Dockmaster")
@@ -1309,7 +1342,7 @@ do
     local measured = assert(saved["path-11398"])
     assert(measured.verified and measured.source == "local")
     tick(1)
-    check("Zephras Isle", "Board now · Leaves in 1:00", laurain)
+    check("Zephras Isle", "Board now · Leaves in 0:59", laurain)
     fire("CHAT_MSG_MONSTER_YELL", line, "Arcanist Laurain")
     assert(saved["path-11398"] == measured)
     x, y, map = 1869, 577, 2991
@@ -1319,7 +1352,7 @@ do
     saved["path-11398"] = nil
     fire("CHAT_MSG_MONSTER_SAY", other, "High Order Dockmaster")
     tick(1)
-    check("Dalaran", "Board now · Leaves in 1:00", master)
+    check("Dalaran", "Board now · Leaves in 0:59", master)
 end
 
 -- The Horde skycutter has its own island dock, clock and caller. Brix
@@ -1336,20 +1369,20 @@ do
     function UnitFactionGroup() return "Alliance" end
     command = login(nil)
     checkBillboards(1)
-    check("Mulgore", "Waiting for timing", windshapers)
+    check("Mulgore", "Arrives in ~4:12", windshapers)
     assert(not DockOClockDB.boardHostile)
     x, y, map = -785.3, 369.3, 1
     fire("PLAYER_ENTERING_WORLD")
     checkBillboards(1)
-    check("Zephras Isle", "Waiting for timing", brix)
+    check("Zephras Isle", "Arrives in ~1:29", brix)
     assert(not DockOClockDB.boardHostile)
     x, y, map = 1974.3, 1001.6, 2991
     function UnitFactionGroup() return "Horde" end
     command = login(nil)
     checkBillboards(1)
-    check("Mulgore", "Waiting for timing", windshapers)
+    check("Mulgore", "Arrives in ~4:12", windshapers)
     guids.target = guids[one]
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("airship-zephras-mulgore · side a", 1, true))
     local saved = DockOClockSightings.Harbor
     fire("CHAT_MSG_SAY", line, source)
@@ -1373,7 +1406,7 @@ do
     checkBillboards(1)
     check("Zephras Isle", "Arrives in 3:35", brix)
     guids.target = guids[two]
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("airship-zephras-mulgore · side b", 1, true))
     saved["path-11457"] = nil
     fire("CHAT_MSG_MONSTER_YELL", "The Skycutter to Zephras Isle has just arrived.", "Brix Xizzix")
@@ -1411,17 +1444,19 @@ do
         end
     end
     -- Upgrade an existing character whose single size setting applied to both boards.
-    DockOClockDB, DockOClockSightings = {sync = false, tick = false, billboardScale = 90}, {}
+    DockOClockDB, DockOClockSightings = {sync = false, sound = "board", billboardScale = 90}, {}
     played, stopped, plates, guids = {}, {}, {}, {}
     function UnitFactionGroup() return "Alliance" end
     x, y, map = -8625.16, 1241.52, 0 -- city side of Idrieth, over 100 yd from the ship
     command = login(nil)
     local screen, overhead = copies("Auberdine")
-    assert(screen and not overhead and screen.countdown == "Waiting for timing")
+    assert(screen and not overhead and screen.countdown == "Arrives in ~0:10")
     assert(DockOClockDB.screenScale == 90 and DockOClockDB.billboardScale == 90)
     assert(screen.x == 0 and screen.scale == .9 and screen.onUpdate and #played == 1)
     at(screen, 0, 52)
     for i = 1, 4 do tick(1) end
+    finishDigitFlip(screen)
+    assert(screen.countdown == "Arrives in ~0:06")
     local idrieth = attach(one, 276318)
     fire("NAME_PLATE_UNIT_ADDED", one)
     local same, twin = copies("Auberdine")
@@ -1513,7 +1548,7 @@ do
     x = pierX + 150
     tick(1)
     local coast = assert(copies("The Forgotten Coast"))
-    assert(coast.onUpdate and coast.displayClock == "--:--")
+    assert(coast.onUpdate and coast.displayClock == "~02:23")
     x = pierX + 165
     tick(1)
     assert(copies("The Forgotten Coast") == coast)
@@ -1536,7 +1571,7 @@ do
         assert(screen and overhead.parent == jadenvis and screen.countdown == overhead.countdown)
         assert(overhead.countdown == "Board now · Leaves in 0:29")
         guids.target = guids[one]
-        doclock("debug")
+        doclock("debug chat")
         assert(messages[#messages]:find("boat-feathermoon · side a", 1, true))
         -- Heading inland keeps his plate in range after the screen
         -- clears. His plate alone must not grant the screen exit buffer.
@@ -1570,13 +1605,13 @@ do
         local zorbin = attach(one, 14637)
         x, y, map = -4378.46, 2327.37, 1
         local doclock, client = login(nil)
-        assert(client.Ledger.Observe("path-303", GetServerTime() * 1000.0 - 90127))
+        assert(client.Ledger.Observe("path-303", GetServerTime() * 1000.0 - 90108))
         tick(1)
         local screen, overhead = copies("Feathermoon Stronghold")
         assert(not screen and overhead.parent == zorbin)
-        assert(overhead.countdown == "Board now · Leaves in 1:00")
+        assert(overhead.countdown == "Board now · Leaves in 0:59")
         guids.target = guids[one]
-        doclock("debug")
+        doclock("debug chat")
         assert(messages[#messages]:find("boat-feathermoon · side b", 1, true))
         x, y = -4347.8, 2444.4 - 101
         tick(1)
@@ -1606,7 +1641,7 @@ do
     x, y, map = -3905.2, -585.8 + 221, 0
     local menethil, client = login(nil)
     none()
-    assert(client.Ledger.Observe("path-292", GetServerTime() * 1000.0 - 53325))
+    assert(client.Ledger.Observe("path-292", GetServerTime() * 1000.0 - 53307))
     y = -585.8 + 220
     tick(1)
     local early, plate = copies("Theramore")
@@ -1848,7 +1883,7 @@ do
     command("factions off")
     none()
     guids.target = guids[one]
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("/doclock factions on", 1, true))
     command = login(nil)
     none()
@@ -1887,8 +1922,8 @@ do
     x, y, map = -14550, 475, 0
     command = login(nil)
     checkBillboards(1)
-    check("Ratchet", "Waiting for timing", myizz)
-    command("debug")
+    check("Ratchet", "Arrives in ~4:01", myizz)
+    command("debug chat")
     assert(messages[#messages]:find("boat-bootybay-ratchet · side a", 1, true))
     assert(messages[#messages]:find("attached to nameplate1", 1, true))
     command("sign ratchet")
@@ -1896,7 +1931,7 @@ do
     mapID = 1439
     tick(1)
     checkBillboards(0)
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("different spawn ID", 1, true))
     mapID = secret
     tick(1)
@@ -1906,7 +1941,7 @@ do
     function UnitCreatureID(unit) if unit == one or unit == "target" then return 2834 end end
     tick(1)
     checkBillboards(0)
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("ID unavailable", 1, true))
     UnitCreatureID = nil
     guids[one] = "Creature-0-99-0-200-2834-0000000002"
@@ -1963,7 +1998,7 @@ do
     for i = 1, 4 do tick(1) end
     assert(winner(northPier) == selected and #played == 1)
     target(selected)
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("boat-auberdine-ruttheran · side a", 1, true))
     assert(messages[#messages]:find("attached to " .. selected, 1, true))
     plates.target, guids.target = nil, nil
@@ -2047,7 +2082,7 @@ do
     plates.nameplate3, guids.nameplate3 = nil, nil
     fire("NAME_PLATE_UNIT_REMOVED", "nameplate3")
     target(selected)
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("boat-auberdine-ruttheran · side a", 1, true))
     command("unbind north")
     checkBillboards(0)
@@ -2086,7 +2121,7 @@ do
     function CheckInteractDistance() return false end
     local saved = sentinelSign(5, "boat-auberdine-ruttheran:a")
     saved.anchor = { x = 6583, y = 769.69, map = 1, source = "player" }
-    DockOClockDB = {sync = false, showDockBoard = false, signs = {saved}}
+    DockOClockDB = {sync = false, showDockBoard = false, sound = "board", signs = {saved}}
     plates, guids, played = {}, {}, {}
     x, y = 6575.31 - 45, 769.69
     command = login(nil)
@@ -2100,7 +2135,8 @@ do
         tick(1)
         assert(winner(northPier) == selected)
     end
-    assert(#played == 1 and not label(northPier).onUpdate)
+    finishDigitFlip(label(northPier))
+    assert(#played == 1)
     plates[one], plates[two], guids[one], guids[two] = nil, nil, nil, nil
     fire("NAME_PLATE_UNIT_REMOVED", one)
     fire("NAME_PLATE_UNIT_REMOVED", two)
@@ -2269,7 +2305,7 @@ do
     at(71, "right", "waiting",  "00:01")
     at(72, "right", "boarding", "00:14")
     guids.target = guids[one]
-    command("debug")
+    command("debug chat")
     assert(messages[#messages]:find("right track · Leaves in ~0:14", 1, true))
     at(85, "right", "boarding", "00:01")
     at(86, "left",  "waiting",  "00:59")
@@ -2417,4 +2453,102 @@ do
     command("tram reset")
     tick(0)
     rail("NEAR", "ARRIVES IN", "~00:54")
+end
+
+-- A ship's captain travels with the route. Thamarian can show the same
+-- destination at the pier, but his board keeps the shore boarding prompt.
+do
+    DockOClockDB = {sync = false, sound = "off", showDockBoard = false}
+    DockOClockSightings, DockOClockNauticus, plates, guids = {}, {}, {}, {}
+    x, y, map = 6494.53, 801.78, 1
+    function GetServerTime() return 1797955285 + math.floor(clock) end
+    function UnitPosition(unit)
+        if unit == "player" and x then return x, y, 0, map end
+    end
+    function C_Map.GetBestMapForUnit() return 1439 end
+    local shore, captain = attach(one, 12656), attach(two, 280602)
+    local client
+    command, client = login(nil)
+    local function inPort(leaves, boarding)
+        checkBillboards(4)
+        local ship, dock
+        for _, frame in ipairs(frames) do
+            if frame.shown and frame.destination == northPier then
+                if frame.parent == captain then ship = frame end
+                if frame.parent == shore then dock = frame end
+            end
+        end
+        assert(ship and ship.countdown == leaves and ship.displayStatus == "LEAVES IN ")
+        assert(dock and dock.countdown == boarding)
+        assert(label(west).parent == shore and label(southPier).parent == shore)
+    end
+    inPort("Leaves in ~0:52", "Leaves in ~0:52")
+    assert(not next(DockOClockSightings.Harbor), "a captain sighting must not calibrate the ship")
+    -- A ride places us two seconds before departure on path 293.
+    assert(client.Ledger.Observe("path-293", GetServerTime() * 1000.0 - 264286))
+    tick(1)
+    inPort("Leaves in 0:01", "Board now · Leaves in 0:01")
+    command("captains off")
+    checkBillboards(3)
+    check(northPier, "Board now · Leaves in 0:01", shore)
+    command("dockmasters off")
+    checkBillboards(0)
+    command("captains on")
+    checkBillboards(1)
+    check(northPier, "Leaves in 0:01", captain)
+    command("dockmasters on")
+    inPort("Leaves in 0:01", "Board now · Leaves in 0:01")
+    plates[one], guids[one] = nil, nil
+    fire("NAME_PLATE_UNIT_REMOVED", one)
+    x, y = 7400, 830
+    tick(1)
+    checkBillboards(1)
+    assert(check(northPier, "Arrives in 1:32", captain).displayStatus == "ARRIVES IN")
+    captain.behind = true
+    fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", two)
+    checkBillboards(0)
+    captain.behind = false
+    fire("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", two)
+    check(northPier, "Arrives in 1:32", captain)
+    command("captains off")
+    checkBillboards(0)
+    command("captains on")
+    check(northPier, "Arrives in 1:32", captain)
+
+    -- Reload at sea without any nearby dock, then arrive and reverse.
+    fire("PLAYER_LEAVING_WORLD")
+    checkBillboards(0)
+    clock = 93
+    fire("PLAYER_ENTERING_WORLD")
+    fire("NAME_PLATE_UNIT_ADDED", two)
+    check(northPier, "Arrives in 0:01", captain)
+    x, y = 8533.7, 1025.1
+    tick(1)
+    assert(check("Auberdine", "Leaves in 1:00", captain).displayStatus == "LEAVES IN ")
+    clock = 153
+    tick(1)
+    check("Auberdine", "Arrives in 1:45", captain)
+    guids[two] = secret
+    tick(1)
+    checkBillboards(0)
+
+    -- A custom captain follows the entire three-stop circuit even when
+    -- the stop named in the command is no longer the ship's destination.
+    x, y, map = -1102.6, -554.7, 0
+    local custom = attach(two, 999999)
+    guids.target, plates.target = guids[two], custom
+    fire("NAME_PLATE_UNIT_ADDED", two)
+    assert(client.Ledger.Observe("path-11167", GetServerTime() * 1000.0 - 303665))
+    command("captain Southshore")
+    tick(1)
+    assert(#DockOClockDB.signs == 1)
+    check("Auberdine", "Leaves in 0:01", custom)
+    tick(1)
+    check("Auberdine", "Arrives in 1:25", custom)
+    command("captains off")
+    checkBillboards(0)
+    command("captains on")
+    check("Auberdine", "Arrives in 1:25", custom)
+    command("unsign 1")
+    checkBillboards(0)
 end

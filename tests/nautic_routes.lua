@@ -69,3 +69,33 @@ check(13, "airship-zephras-dalaran:a", 353000, 0, 60)
 check(13, "airship-zephras-dalaran:b", 353000 + 183953, 0, 61)
 check(14, "boat-tanaris-powderfuse:b", 271412, 1, 61)
 check(14, "boat-tanaris-powderfuse:a", 133442, 0, 60)
+
+-- On reload, only transit 12 is incompatible with the built-in estimate.
+-- A rider observation should override either kind of estimated clock.
+local now = 1797350400
+function GetServerTime() return now end
+local cache = {}
+for id, route in pairs(routes) do
+    cache[route.path] = { source = "Nauticus", verified = false, transit = id, period = route.period,
+        epochMs = now * 1000.0, seenAt = now, boots = 0, swaps = 1 }
+end
+DockOClockNauticus = { Harbor = cache }
+ns.Ledger.Open({}, "Harbor")
+ns.Nauticus.Start("Harbor")
+for id, route in pairs(routes) do
+    local raw = assert(ns.Nauticus.Get(route.path))
+    local active = ns.Standalone.Record(route.path)
+    if id == 12 then
+        assert(raw.period == 347000 and active.period == 378500 and active.source == "Server clock")
+    else
+        assert(active == raw, route.path)
+    end
+end
+assert(ns.Nauticus.Status():find("11 estimates", 1, true))
+assert(ns.ServerClock.Status() == "Server clock 1 estimate")
+for _, route in pairs(routes) do
+    assert(ns.Ledger.Observe(route.path, now * 1000.0 - ns.Paths[route.path].stops[1].departure))
+    assert(ns.Standalone.Record(route.path).source == "local")
+end
+assert(ns.Nauticus.Status():find("0 estimates", 1, true))
+assert(ns.ServerClock.Status() == "Server clock 0 estimates")

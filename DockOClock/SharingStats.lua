@@ -198,5 +198,5 @@ function Stats.Report(printLine, status)
         local rejected = db.lastRejected
         if rejected and rejected.reason then printLine("Last issue · " .. reasons[rejected.reason] .. " · " .. last(rejected)) end
     end
-    printLine("Delivery is unconfirmed. OneForAll estimates are local. Clear totals with /doclock sync reset.")
+    printLine("Delivery is unconfirmed. Server clock estimates are local. Clear totals with /doclock sync reset.")
 end
