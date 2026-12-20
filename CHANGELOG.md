@@ -1,5 +1,10 @@
 # Dock O’Clock
 
+## 0.5.2
+
+- Fixed port timers disappearing on OpenMap when you zoom in or pan across a zone boundary. Timers now follow visible ports at every zoom level on the stitched map, including the whole-world view.
+- OpenMap can hide its dock icons without hiding the countdowns. Hover over a timer for the route and timing details.
+
 ## 0.5.1
 
 - **Captain boards** show the next destination, departure time at port and arrival time underway. All three ships at Auberdine have built-in boards, including Captain Undertow’s Menethil Harbor–Southshore–Auberdine circuit. Target another captain while docked and use `/doclock captain` to add them. A separate checkbox controls captain boards.

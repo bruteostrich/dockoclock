@@ -1,8 +1,14 @@
-# Dock O’Clock 0.5.1 validation
+# Dock O’Clock 0.5.2 validation
+
+## OpenMap fix, 20 December 2026
+
+The player confirmed the fix in game on WoW Forever live with OpenMap v0.8.19.2. The map module in 0.5.2 matches the file tested on live. OpenMap’s separate combat and controller views remain untested.
+
+The map suite runs with a simulated OpenMap API and optionally with the installed `API.lua`. Simulated map geometry covers 23 mainland departures on the world view, zoom up to 192×, panning, cross-zone pins outside the underlying map, hover cleanup, faction filtering and switching back to the standard map. The separate Zephras Isle map still shows both island departures.
+
+## In-game results from 0.5.1
 
 Tested on WoW Forever 1.60.1.71542 (live) and 1.60.2.71567 (PTR) on 19 December 2026. The same package supports interfaces 16001 and 16002.
-
-## In-game results
 
 - All 76 files matched across the release candidate, live install and PTR install. The live playtest surfaced one range limitation. Monty and Nipsy’s tram boards need visible NPC nameplates, even though both timers run throughout the instance.
 - PTR saves retained 29 locally verified departures after reloading. The table compares the observed time between departures from the same stop with the built-in timetable. For the two revised ferries, the average uses the longest uninterrupted series from one stop.
@@ -21,7 +27,7 @@ On the PTR, WoW accepted 10 YELL requests and 18 reports with zero send failures
 
 Run `npm ci --ignore-scripts` and `npm test` from the repository root. See [Development](README.md#development) for the optional addon sources.
 
-- All 28 Lua modules passed the Lua 5.1 syntax check. All 47 suites passed, including 43 standard suites and four integrations with Voyager 1.0.3, Nauticus, OneForAll and QuestieDB.
+- All 28 Lua modules passed the Lua 5.1 syntax check. All 48 suites passed, including 43 standard suites and five integrations with Voyager 1.0.3, Nauticus, OneForAll, QuestieDB and OpenMap.
 - The diagnostics test covers both slash commands, report selection, refreshing, copying controls, restricted data, closing the window and the original chat output.
 - Captain countdowns were checked at each arrival and departure on both clients’ timetables. Simulated crossings cover a reload at sea, the return trip, a three-stop ship, custom captain bindings and independent visibility controls.
 - Simulated drift at all 25 stops on both clients. Replaying a live save in memory through two 1.60.2 loads and back to 1.60.1 preserved nine timings and eight samples. Checked both old save formats, stale imports, fresh VYF1 reports, player IDs, restricted names, Hardcore and login recovery.

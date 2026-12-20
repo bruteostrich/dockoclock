@@ -24,7 +24,8 @@ local DETAIL_HEIGHT, DETAIL_GAP = 68, 6
 local gold, green, gray = {1, .81, .44}, {.53, .94, .69}, {.73, .79, .81}
 local ivory = {1, .97, .87}
 local layer, canvas, settings, mapID, faction, width, height, lastScale
-local cards, visible = {}, {}
+local stitched, layerLevel, viewLeft, viewTop, viewRight, viewBottom
+local cards, projected, visible = {}, {}, {}
 local nextSnapshot, retryBounds = 0, false
 local detail, hovered
 
@@ -54,6 +55,7 @@ end
 
 local function create(key, path)
     local frame = CreateFrame("Frame", nil, layer)
+    frame:Hide()
     cabinet(frame)
     frame:SetSize(WIDTH, HEIGHT)
     local lead = frame:CreateLine(nil, "BACKGROUND")
@@ -155,46 +157,117 @@ local function overMap()
     return false
 end
 
-local function clear()
-    hover(nil)
-    for i = #visible, 1, -1 do
-        local card = visible[i]
-        ns.Display.ResetFields(card)
-        card.frame:Hide()
-        visible[i] = nil
-    end
-    mapID, width, height = nil, nil, nil
+local function hide(card)
+    if hovered == card then hover(nil) end
+    ns.Display.ResetFields(card)
+    card.frame:Hide()
+    card.inView = nil
 end
 
-local function project(id, mine)
+local function clear()
+    for i = #visible, 1, -1 do
+        hide(visible[i])
+        visible[i] = nil
+    end
+    for i = #projected, 1, -1 do projected[i] = nil end
+    mapID, width, height, stitched = nil, nil, nil, nil
+end
+
+-- OpenMap keeps Blizzard's canvas but changes the map under its centre.
+-- Its canvas coordinates can legitimately be outside that map's 0..1 box.
+local function stitchedMap()
+    local api = OpenMapAPI
+    if type(api) ~= "table" or type(api.CanvasFromWorldPos) ~= "function"
+        or type(api.IsStitched) ~= "function" then return end
+    local ok, active = pcall(api.IsStitched)
+    if ok and active then return api end
+end
+
+local function setLayerLevel(api)
+    if InCombatLockdown and InCombatLockdown() then return end
+    local level = canvas:GetFrameLevel() + 3000
+    if api and api.ArtTopLevel then
+        local ok, top = pcall(api.ArtTopLevel)
+        if ok and number(top) then level = max(level, top + 2) end
+    end
+    if level ~= layerLevel then
+        layer:SetFrameLevel(level)
+        layerLevel = level
+    end
+end
+
+local function project(id, mine, api)
     clear()
-    mapID, faction, retryBounds = id, mine, false
-    if not supported[id] then return end
-    local ok, instance, north, west, tall, wide = pcall(bounds, id)
-    if not ok or not instance then
-        retryBounds = true
-        return
+    mapID, faction, stitched, retryBounds = id, mine, api, false
+    local ok, instance, north, west, tall, wide
+    if not api then
+        if not supported[id] then return end
+        ok, instance, north, west, tall, wide = pcall(bounds, id)
+        if not ok or not instance then
+            retryBounds = true
+            return
+        end
     end
     for pathID, path in pairs(ns.Paths) do
         if not mine or not path.faction or path.faction == mine then
             for _, pier in ipairs(path.stops) do
-                if pier.map == instance and (zones[pier.name] == id or continents[instance] == id) then
-                    local u, v = (west - pier.y) / wide, (north - pier.x) / tall
-                    if u >= 0 and u <= 1 and v >= 0 and v <= 1 then
-                        local key = pier.id .. ":" .. pier.side
-                        local card = cards[key] or create(key, pathID)
-                        card.u, card.v = u, v
-                        cards[key], visible[#visible+1] = card, card
-                    end
+                local u, v
+                if api then
+                    -- A nil result is normal for an unstitched continent (Zephras Isle).
+                    ok, u, v = pcall(api.CanvasFromWorldPos, pier.map, pier.x, pier.y)
+                    if not ok then retryBounds = true end
+                elseif pier.map == instance and (zones[pier.name] == id or continents[instance] == id) then
+                    u, v = (west - pier.y) / wide, (north - pier.x) / tall
+                    if u < 0 or u > 1 or v < 0 or v > 1 then u = nil end
+                end
+                if number(u) and number(v) then
+                    local key = pier.id .. ":" .. pier.side
+                    local card = cards[key] or create(key, pathID)
+                    card.u, card.v = u, v
+                    cards[key], projected[#projected+1] = card, card
                 end
             end
         end
     end
+    if api and #projected == 0 then retryBounds = true end
     -- Stable placement when clocks change order at shared docks.
-    table.sort(visible, function(a, b)
+    table.sort(projected, function(a, b)
         if a.v == b.v then return a.key < b.key end
         return a.v < b.v
     end)
+end
+
+-- OpenMap scrolls past the host map's edges. Clamp the labels to the
+-- actual window and keep the gold dots at the unmodified port positions.
+local function viewport(scroll, w, h, size)
+    if not stitched then return 0, 0, w, h end
+    if scroll and scroll.GetCurrentScrollX and scroll.GetCurrentScrollY then
+        local u, v = scroll:GetCurrentScrollX(), scroll:GetCurrentScrollY()
+        local sw, sh = scroll:GetWidth(), scroll:GetHeight()
+        if number(u) and number(v) and number(sw) and number(sh) and sw > 0 and sh > 0 then
+            local x, y = u * w, v * h
+            local dx, dy = sw / (2 * size), sh / (2 * size)
+            return x - dx, y - dy, x + dx, y + dy
+        end
+    end
+    -- Let the scroll frame clip the pins while its view is being initialized.
+    return -math.huge, -math.huge, math.huge, math.huge
+end
+
+local function visiblePorts()
+    local count, added = 0, false
+    for _, card in ipairs(projected) do
+        local x, y = card.u * width, card.v * height
+        if x >= viewLeft and x <= viewRight and y >= viewTop and y <= viewBottom then
+            count = count + 1
+            visible[count] = card
+            if not card.inView then added, card.inView = true, true end
+        elseif card.inView then
+            hide(card)
+        end
+    end
+    for i = #visible, count + 1, -1 do visible[i] = nil end
+    return added
 end
 
 -- Keep each marker at the actual pier. Try nearby label positions without
@@ -203,8 +276,8 @@ local function place(card, index, scale)
     local x, y = card.u * width, card.v * height
     local left, top, best
     local function try(a, b)
-        a = max(2, min(a, width - WIDTH - 2))
-        b = max(2, min(b, height - HEIGHT - 2))
+        a = max(viewLeft + 2, min(a, viewRight - WIDTH - 2))
+        b = max(viewTop + 2, min(b, viewBottom - HEIGHT - 2))
         local score = 0
         for i, other in ipairs(visible) do
             if i < index and a < other.left + WIDTH + 3 and a + WIDTH + 3 > other.left
@@ -271,29 +344,36 @@ local function update(server)
         if mapID then clear() end
         return
     end
+    local api = stitchedMap()
     local mine = faction
     if server or id ~= mapID then mine = not settings.showAllFactions and ns.Routes.PlayerFaction() end
     -- A missing projection during a map transition can recover on the next
     -- regular poll. Never retry failed coordinate queries at the frame rate.
-    if id ~= mapID or faction ~= mine or (server and retryBounds) then
-        project(id, mine)
+    if server or id ~= mapID or api ~= stitched then setLayerLevel(api) end
+    if id ~= mapID or api ~= stitched or faction ~= mine or (server and retryBounds) then
+        project(id, mine, api)
     end
-    if #visible == 0 then return end
+    if #projected == 0 then return end
     local scroll = map.ScrollContainer
     local zoom = map.GetCanvasScale and map:GetCanvasScale()
         or scroll and scroll.GetCanvasScale and scroll:GetCanvasScale() or canvas:GetScale()
     if not number(zoom) or zoom <= 0 then return end
     -- Lay out in board units so labels, clamping and pier offsets agree
     -- at every size. Cancel map zoom to keep the chosen size on screen.
-    local scale = (settings.mapScale or 100) / 100 / zoom
+    local size = (settings.mapScale or 100) / 100
+    local scale = size / zoom
     local w, h = canvas:GetWidth() / scale, canvas:GetHeight() / scale
     if w <= 0 or h <= 0 then return end
-    local initial = not width
-    if w ~= width or h ~= height or scale ~= lastScale then
+    local l, t, r, b = viewport(scroll, w, h, size)
+    local added
+    if w ~= width or h ~= height or scale ~= lastScale
+        or l ~= viewLeft or t ~= viewTop or r ~= viewRight or b ~= viewBottom then
         width, height, lastScale = w, h, scale
+        viewLeft, viewTop, viewRight, viewBottom = l, t, r, b
+        added = visiblePorts()
         for i, card in ipairs(visible) do place(card, i, scale) end
     end
-    if initial or server then paint(server or GetServerTime(), GetTime(), initial) end
+    if #visible > 0 and (added or server) then paint(server or GetServerTime(), GetTime(), added) end
 end
 
 local function onUpdate()
@@ -315,8 +395,10 @@ end
 -- Blizzard scripts or registering mouse handlers on the map itself.
 function MapBoards.Refresh(db, server)
     local map = WorldMapFrame
-    if not db.showMapBoards or not map or not map.GetMapID or not C_Map
-        or not C_Map.GetWorldPosFromMapPos or not CreateVector2D then return MapBoards.Hide() end
+    if not db.showMapBoards or not map or not map.GetMapID
+        or not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D or stitchedMap()) then
+        return MapBoards.Hide()
+    end
     local child = map.GetCanvas and map:GetCanvas() or map.ScrollContainer and map.ScrollContainer.Child
     if not child then return MapBoards.Hide() end
     settings = db
@@ -326,8 +408,7 @@ function MapBoards.Refresh(db, server)
         layer = CreateFrame("Frame", nil, canvas)
         layer:SetAllPoints(canvas)
         layer:EnableMouse(false)
-        -- Stay above the exploration overlay, including a fully revealed map.
-        layer:SetFrameLevel(canvas:GetFrameLevel() + 3000)
+        layerLevel = nil
         layer:SetScript("OnUpdate", onUpdate)
         layer:SetScript("OnHide", clear)
         cards = {}

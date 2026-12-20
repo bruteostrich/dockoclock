@@ -1,4 +1,4 @@
-local ns = ...
+local ns, _, openMap = ...
 local boards, server, now = ns.MapBoards, 1797350400, 0
 local db = {showMapBoards = true, showAllFactions = true, showDockBoard = false}
 local layer, requests, snapshots, fields = nil, 0, 0, {}
@@ -51,7 +51,7 @@ function CreateFrame(kind, _, parent)
         assert(self == detail, "resting map timers should have no labels")
         return region()
     end
-    function f:SetFrameLevel(level) assert(level > 2002) end
+    function f:SetFrameLevel(level) assert(level > 2002); self.level = level end
     function f:SetFrameStrata(strata) assert(strata == "TOOLTIP") end
     function f:SetClampedToScreen(value) assert(value) end
     function f:SetScript(event, callback) self[event] = callback end
@@ -280,3 +280,80 @@ end
 for _, trip in ipairs(ns.Departures.List(server, true)) do assert(seen[trip.key], trip.key) end
 boards.Hide()
 checkLayout(0)
+
+-- OpenMap can change the Blizzard map underneath a stationary port. Its
+-- public API returns coordinates relative to that map, including outside it.
+local cx, cy, active, calls = .5, .5, true, 0
+function scroll:GetCurrentScrollX() return cx end
+function scroll:GetCurrentScrollY() return cy end
+function scroll:GetWidth() return 900 end
+function scroll:GetHeight() return 600 end
+local stitch, host = {artTop = 3650}, {}
+function stitch.FromYards(continent, north, west)
+    calls = calls + 1
+    if continent == 2991 then return end -- OpenMap shows Zephras separately
+    return (continent == 0 and .75 or .25) - west/60000, (13000 - north)/30000
+end
+function host.IsStitched() return active end
+function host.HostMap() return id end
+function host.FromWorld(map, u, v)
+    assert(map == id)
+    if id == 1429 then return u - 1, v + 1 end
+    return u, v
+end
+local function mockAPI()
+    return {
+        IsStitched = host.IsStitched,
+        ArtTopLevel = function() return stitch.artTop end,
+        CanvasFromWorldPos = function(...)
+            local u, v = stitch.FromYards(...)
+            if u then return host.FromWorld(id, u, v) end
+        end,
+    }
+end
+OpenMapAPI = type(openMap) == "function" and openMap(stitch, host) or mockAPI()
+local nativeRequests = requests
+scale, canvas.w, canvas.h, id, db.mapScale = 1, 900, 600, 947, 100
+boards.Refresh(db, server)
+assert(layer.level > stitch.artTop)
+checkLayout(23)
+db.showAllFactions = false
+boards.Refresh(db, server)
+checkLayout(16)
+db.showAllFactions = true
+boards.Refresh(db, server)
+checkLayout(23)
+
+local pier = ns.Standalone.Stop(ferry.key).stop
+cx, cy = stitch.FromYards(pier.map, pier.x, pier.y)
+local cached = calls
+for _, zoom in ipairs({2, 16, 48, 192}) do
+    scale = zoom
+    layer:OnUpdate(.01)
+    assert(ferry.frame:IsVisible() and math.abs(ferry.frame.scale * scale - 1) < .001)
+end
+assert(calls == cached, "zoom reprojected every port on an unchanged host")
+cx, cy, id = cx - 1, cy + 1, 1429
+pointer = ferry.frame
+layer:OnUpdate(.01)
+assert(ferry.frame:IsVisible() and detail.shown and ferry.frame.x < 0)
+assert(math.abs((ferry.frame.x + ferry.dot.x)*ferry.frame.scale - canvas.w*cx) < .001)
+assert(math.abs((ferry.frame.y + ferry.dot.y)*ferry.frame.scale - canvas.h*cy) < .001)
+cached = calls
+cx = cx + .1
+layer:OnUpdate(.01)
+assert(not ferry.frame:IsVisible() and not detail.shown)
+cx = cx - .1
+layer:OnUpdate(.01)
+assert(ferry.frame:IsVisible() and detail.shown and calls == cached and requests == nativeRequests)
+
+-- Stitched mode can switch off without changing the host ID.
+active = false
+layer:OnUpdate(.01)
+assert(not detail.shown and layer.level == canvas:GetFrameLevel() + 3000)
+checkLayout(0)
+pointer, scale, instance, id = nil, 1, 2991, 2521
+layer:OnUpdate(.01)
+checkLayout(2)
+OpenMapAPI = nil
+boards.Hide()

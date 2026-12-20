@@ -25,6 +25,7 @@ const references = {
   'interop/nauticus155.lua': process.env.NAUTICUS_SOURCE,
   'interop/oneforall617.lua': process.env.ONEFORALL_SOURCE,
   'interop/questiedb.lua': process.env.QUESTIEDB_SOURCE,
+  'interop/openmap.lua': process.env.OPENMAP_SOURCE,
 };
 for (const [file, source] of Object.entries(references)) {
   if (!source) continue;

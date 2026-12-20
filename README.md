@@ -1,4 +1,4 @@
-# Dock O’Clock 0.5.1
+# Dock O’Clock 0.5.2
 
 Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. Open the world map to check a port or click the minimap watch to see all departures and arrivals.
 
@@ -22,7 +22,9 @@ Drag the watch around the minimap or drag the board to move it. Press Escape to 
 
 ## World map boards
 
-Press **M** and open a zone, city or continent map. Each port shows a small departure timer with a gold line pointing to the boarding spot. **Hover over a timer** to see the route, when the vessel docks and departs, and where the timing came from. The details update while you hover. You can still click and drag the map through the timers. The fully zoomed-out Azeroth overview stays clear.
+Press **M** and open a zone, city or continent map. Each port shows a small departure timer with a gold line pointing to the boarding spot. **Hover over a timer** to see the route, when the vessel docks and departs, and where the timing came from. The details update while you hover. You can still click and drag the map through the timers.
+
+With **OpenMap**, timers follow visible ports across zone boundaries at every zoom level on its stitched map, even when its dock icons are hidden. Zoom all the way out for both continents. Open the separate Zephras Isle map for its two departures. On the standard Blizzard map, the fully zoomed-out Azeroth overview stays clear.
 
 The clock flips silently each second. Gold means scheduled, green means boarding, `~` marks an estimate and `--:--` means there’s no timing yet. A new timing updates the board while the map is open. At shared docks, the boards keep their positions as the departure order changes.
 
@@ -336,6 +338,8 @@ The zeppelin pairings agree with [Blizzard's Classic route guide](https://worldo
 To compare 23 stops with OneForAll 6.17.0 and check both Mulgore Skycutter stops against the measured circuit, set `ONEFORALL_SOURCE` to the OneForAll addon directory containing `MapLandmarks.lua` and `Data/TransportTimes.lua` before running the tests.
 
 To check NPC placement against QuestieDB Forever, set `QUESTIEDB_SOURCE` to the installed `QuestieDB` addon directory.
+
+To run the map tests against OpenMap’s installed `API.lua`, set `OPENMAP_SOURCE` to the `OpenMap` addon directory. The test simulates the viewport and map geometry.
 
 To include the Nauticus interoperability test, set `NAUTICUS_SOURCE` to the folder containing [NautComms.lua from 1.5.5](https://github.com/sam-k-taylor/NauticusClassicResurrected/blob/ddef085262519647e8a407fc217c9258c743dcc1/NautComms.lua). The suite runs its encoder against simulated addon and channel receivers.
 
