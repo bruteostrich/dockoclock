@@ -103,7 +103,9 @@ end
 
 -- Board and sound preferences work even if Blizzard's settings UI loads later.
 options.Init(db, onResize, onVisibility)
-assert(db.showDockBoard and db.showDockmasters and db.showMapBoards and db.showAllFactions and #visibility == 0)
+assert(db.showDockBoard and db.showDockmasters and db.showCaptains and db.showMapBoards and #visibility == 0)
+assert(db.showFlights and db.flightSound and db.showFriendly and db.showNeutral and db.showHostile)
+assert(db.showAllFactions == nil)
 assert(db.sound == "board" and not db.tick and db.volume == 100 and db.tickEvery == 1)
 assert(db.stationScale == 100 and db.billboardScale == 100 and db.screenScale == 100 and resized == 0)
 assert(db.mapScale == 100 and mapResized == 0)
@@ -130,7 +132,8 @@ combat = true
 assert(not options.Open() and not panel)
 combat = false
 assert(options.Open() and opened and panel.shown and #sounds == 0)
-local dockmasters, captains, screen, map, factions, master, tick, five = table.unpack(widgets.CheckButton)
+local dockmasters, captains, screen, map, flights, friendlyBox, neutralBox, hostileBox, flightSound,
+    master, tick, five = table.unpack(widgets.CheckButton)
 local station, billboard, screenSize, mapSize, slider = table.unpack(widgets.Slider)
 local xBox, yBox = table.unpack(widgets.EditBox)
 local apply, reset, rollTest, tickTest = table.unpack(widgets.Button)
@@ -138,12 +141,16 @@ local plateButton = widgets.Button[23]
 assert(plateButton.enabled and plateButton.text == "Enable friendly NPC nameplates")
 assert(plateButton.top + plateButton.h < dockmasters.top and plateButton.left + plateButton.w <= 644)
 assert(panel.event == "CVAR_UPDATE" and #writes == 0)
-assert(#widgets.CheckButton == 8 and dockmasters.checked and captains.checked and screen.checked and map.checked and factions.checked)
-assert(dockmasters.top == captains.top and dockmasters.left + dockmasters.hitWidth < captains.left)
-assert(captains.top == screen.top and captains.left + captains.hitWidth < screen.left)
-assert(screen.top == map.top and screen.left + screen.hitWidth < map.left)
-assert(map.top == factions.top and map.left + map.hitWidth < factions.left)
-assert(factions.left + factions.hitWidth <= 644 and factions.top + factions.h < station.top)
+assert(#widgets.CheckButton == 12)
+local function checkRow(row, below)
+    for i, box in ipairs(row) do
+        assert(box.checked and box.top == row[1].top and box.top + box.h < below.top)
+        if i > 1 then assert(row[i-1].left + row[i-1].hitWidth < box.left) end
+        assert(box.left + box.hitWidth <= 644)
+    end
+end
+checkRow({dockmasters, captains, screen, map, flights}, friendlyBox)
+checkRow({friendlyBox, neutralBox, hostileBox, flightSound}, station)
 assert(station.top + station.h + 6 < billboard.top and billboard.top + billboard.h + 6 < screenSize.top)
 assert(screenSize.top + screenSize.h + 6 < mapSize.top)
 assert(mapSize.top + mapSize.h + 16 < xBox.top and xBox.top + xBox.h < master.top)
@@ -166,7 +173,7 @@ screen:Click()
 assert(not db.showDockmasters and not db.showDockBoard and #visibility == 2)
 assert(visibility[2].key == "showDockBoard" and visibility[2].enabled == false)
 options.Init(db, onResize, onVisibility)
-assert(not screen.checked and not dockmasters.checked and map.checked and #visibility == 2)
+assert(not screen.checked and not dockmasters.checked and map.checked and flights.checked and #visibility == 2)
 assert(options.Change("screen", "on") and screen.checked and not dockmasters.checked)
 assert(options.Change("screen", "on") and #visibility == 3)
 assert(not options.Change("screen", "world") and not options.Change("dockmasters", ""))
@@ -175,23 +182,63 @@ assert(options.Change("dockmasters", "on") and dockmasters.checked and screen.ch
 assert(options.Change("screen", "off") and not screen.checked and dockmasters.checked)
 screen:Click()
 assert(#visibility == 6 and visibility[6].key == "showDockBoard" and visibility[6].enabled)
-assert(db.showDockmasters and db.showDockBoard and db.showAllFactions)
+assert(db.showDockmasters and db.showDockBoard and db.showFriendly and db.showNeutral and db.showHostile)
 
--- The nearby and map boards share a faction filter separate from the station's.
+-- The old All factions switch hid only the opposing faction's routes.
+local legacy = { showAllFactions = false }
+options.Init(legacy)
+assert(legacy.showAllFactions == nil and legacy.showFriendly and legacy.showNeutral and legacy.showHostile == false)
+assert(friendlyBox.checked and neutralBox.checked and not hostileBox.checked and flights.checked and flightSound.checked)
+options.Init(legacy)
+assert(not hostileBox.checked and not options.ShowRoute(legacy, "Horde", "Alliance"))
+options.Init(db, onResize, onVisibility)
+
+-- Each filter and flight preference persists separately from the other boards.
 db.boardFriendly, db.boardNeutral, db.boardHostile = false, true, true
-factions:Click()
-assert(db.showAllFactions == false and not factions.checked and dockmasters.checked and screen.checked)
-assert(#visibility == 7 and visibility[7].key == "showAllFactions" and visibility[7].enabled == false)
-options.Init(db, onResize, onVisibility)
-assert(not factions.checked and options.Change("factions", "off") and #visibility == 7)
-assert(not options.Change("factions", "all") and not db.showAllFactions)
-assert(options.Change("factions", "on") and factions.checked and db.showAllFactions)
-assert(#visibility == 8 and visibility[8].key == "showAllFactions" and visibility[8].enabled)
+local switches = {
+    { friendlyBox, "friendly", "showFriendly" },
+    { neutralBox, "neutral", "showNeutral" },
+    { hostileBox, "hostile", "showHostile" },
+    { flights, "flights", "showFlights" },
+    { flightSound, "flightsound", "flightSound" },
+}
+for _, switch in ipairs(switches) do
+    local box, cmd, key = table.unpack(switch)
+    local before = #visibility
+    box:Click()
+    assert(db[key] == false and not box.checked)
+    assert(#visibility == before + 1 and visibility[#visibility].key == key and not visibility[#visibility].enabled)
+    options.Init(db, onResize, onVisibility)
+    for _, other in ipairs(switches) do
+        assert(other[1].checked == (other ~= switch) and db[other[3]] == (other ~= switch))
+    end
+    assert(options.ShowRoute(db, "Alliance", "Alliance") == (box ~= friendlyBox))
+    assert(options.ShowRoute(db, nil, "Alliance") == (box ~= neutralBox))
+    assert(options.ShowRoute(db, "Horde", "Alliance") == (box ~= hostileBox))
+    assert(db.boardFriendly == false and db.boardNeutral and db.boardHostile)
+    assert(dockmasters.checked and captains.checked and screen.checked and map.checked)
+    assert(master.checked and not tick.checked and db.sound == "board" and db.volume == 100)
+    assert(not options.Change(cmd, "bad") and options.Change(cmd, "off") and #visibility == before + 1)
+    assert(options.Change(cmd, "on") and db[key] and box.checked)
+    assert(#visibility == before + 2 and visibility[#visibility].key == key and visibility[#visibility].enabled)
+end
+
+-- The previous slash command still selects either of its original presets.
+friendlyBox:Click()
+neutralBox:Click()
+visibility = {}
+assert(options.Change("factions", "off") and friendlyBox.checked and neutralBox.checked and not hostileBox.checked)
+assert(options.Change("factions", "off") and #visibility == 1)
+assert(not options.Change("factions", "all") and not db.showHostile)
+assert(options.Change("factions", "on") and friendlyBox.checked and neutralBox.checked and hostileBox.checked)
+assert(#visibility == 2 and db.showAllFactions == nil)
+
+visibility = {}
 map:Click()
-assert(not db.showMapBoards and not map.checked and dockmasters.checked and screen.checked and factions.checked)
-assert(#visibility == 9 and visibility[9].key == "showMapBoards" and not visibility[9].enabled)
+assert(not db.showMapBoards and not map.checked and dockmasters.checked and screen.checked and flights.checked)
+assert(#visibility == 1 and visibility[1].key == "showMapBoards" and not visibility[1].enabled)
 options.Init(db, onResize, onVisibility)
-assert(not map.checked and options.Change("map", "off") and #visibility == 9)
+assert(not map.checked and options.Change("map", "off") and #visibility == 1)
 -- The scale can be set while hidden, without turning map boards back on.
 assert(mapSize.value == 100 and mapSize.readout.text == "100%")
 assert(options.Change("map", "85") and not db.showMapBoards and not map.checked)
@@ -200,12 +247,12 @@ assert(options.Change("map", "84") and db.mapScale == 85 and mapResized == 1)
 assert(not options.Change("map", "49") and not options.Change("map", "151"))
 assert(not options.Change("map", 0/0) and not options.Change("map", "bad"))
 options.Init(db, onResize, onVisibility)
-assert(not map.checked and db.mapScale == 85 and mapSize.value == 85 and #visibility == 9)
+assert(not map.checked and db.mapScale == 85 and mapSize.value == 85 and #visibility == 1)
 assert(options.Change("map", "on") and map.checked and db.showMapBoards)
 mapSize:SetValue(150)
 assert(db.mapScale == 150 and mapSize.readout.text == "150%" and mapResized == 2)
 assert(map.checked and db.stationScale == 125 and db.screenScale == 100 and db.billboardScale == 100)
-assert(#visibility == 10 and visibility[10].key == "showMapBoards" and visibility[10].enabled)
+assert(#visibility == 2 and visibility[2].key == "showMapBoards" and visibility[2].enabled)
 assert(db.boardFriendly == false and db.boardNeutral and db.boardHostile)
 assert(db.sound == "board" and not db.billboardScreen and #sounds == 0)
 assert(#widgets.Slider == 5 and slider.low == 0 and slider.high == 100 and slider.step == 10)
@@ -393,11 +440,24 @@ do
     assert(lines[#lines]:find("Map board size") and lines[#lines]:find("/doclock map 85"))
     map.scripts.OnLeave(map)
     assert(not GameTooltip.shown)
-    factions.scripts.OnEnter(factions)
-    assert(GameTooltip.title == "All factions" and lines[#lines]:find("/doclock factions"))
-    assert(lines[#lines]:find("map boards") and lines[#lines]:find("friendly and neutral") and lines[#lines]:find("separate filters"))
-    factions.scripts.OnLeave(factions)
-    assert(not GameTooltip.shown)
+    local function checkHelp(box, title, command, ...)
+        assert(caption(title).parent == box)
+        box.scripts.OnEnter(box)
+        assert(GameTooltip.shown and GameTooltip:IsOwned(box) and GameTooltip.title == title)
+        assert(lines[#lines]:find("/doclock " .. command .. " on or off", 1, true))
+        for _, phrase in ipairs({...}) do assert(lines[#lines]:find(phrase, 1, true), phrase) end
+        box.scripts.OnLeave(box)
+        assert(not GameTooltip.shown)
+    end
+    checkHelp(flights, "Flight board", "flights", "time to landing", "Screen board is off", "estimate")
+    checkHelp(flightSound, "Flight sounds", "flightsound", "countdown ticks", "Board volume")
+    for _, filter in ipairs({
+        {friendlyBox, "Friendly", "your faction"},
+        {neutralBox, "Neutral", "both factions"},
+        {hostileBox, "Hostile", "opposing faction"},
+    }) do
+        checkHelp(filter[1], filter[2], filter[2]:lower(), filter[3], "map boards", "separate filters", "flight timer")
+    end
     help.scripts.OnEnter(help)
     assert(GameTooltip.shown and GameTooltip:IsOwned(help) and GameTooltip.title:find("Auberdine"))
     assert(commands["/doclock bind north"] == "Rut'theran Village")

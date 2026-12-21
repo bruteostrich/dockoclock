@@ -24,13 +24,17 @@ end
 
 -- Filter only what is shown. Changing this preference never discards a
 -- timing, resets the exit radius, or changes the station board's filters.
+local function showRoute(key, row, mine)
+    local info = ns.Standalone.Stop(key)
+    local faction = row.faction or (info and ns.Paths[info.path].faction)
+    return ns.Options.ShowRoute(settings, faction, mine)
+end
+
 local function visible(stops, mine)
-    if not mine then return stops end
+    if settings.showFriendly and settings.showNeutral and settings.showHostile then return stops end
     local shown = {}
     for key, row in pairs(stops) do
-        local info = ns.Standalone.Stop(key)
-        local faction = row.faction or (info and ns.Paths[info.path].faction)
-        if not faction or faction == mine then shown[key] = row end
+        if showRoute(key, row, mine) then shown[key] = row end
     end
     return shown
 end
@@ -42,8 +46,14 @@ local function renderPlates()
 end
 
 local function render()
-    local mine = not settings.showAllFactions and ns.Routes.PlayerFaction()
+    local mine = ns.Routes.PlayerFaction()
     screenStops = settings.showDockBoard and visible(screenArea, mine) or empty
+    -- A taxi has its own switch. Keep sampling nearby piers underneath so
+    -- their screen boards can return immediately after the flight.
+    if inWorld and ns.Flights then
+        local flight = ns.Flights.Board()
+        if flight then screenStops = { flight = flight } end
+    end
     overheadStops = visible(view(settings.showDockmasters, settings.showCaptains), mine)
     ns.Display.RenderDock(screenStops, settings, previousPlates)
     renderPlates()
@@ -51,7 +61,8 @@ end
 
 local function visibilityChanged(key)
     if not inWorld then return end
-    if ns.MapBoards and (key == "showMapBoards" or key == "showAllFactions") then
+    if ns.MapBoards and (key == "showMapBoards" or key == "showFriendly"
+        or key == "showNeutral" or key == "showHostile") then
         ns.MapBoards.Refresh(settings, GetServerTime())
         if key == "showMapBoards" then return end
     end
@@ -84,6 +95,7 @@ local function poll()
     end
     local read = voyager and ns.Voyager.Read or ns.Standalone.Read
     local now = GetTime()
+    if ns.Flights then ns.Flights.Poll(now) end
     ns.Nauticus.Poll(GetServerTime())
     nearby = read(nearby, now)
     local server = GetServerTime()
@@ -193,6 +205,15 @@ local function login()
     end
     ns.Station.Init(settings)
     ns.Options.Init(settings, resize, visibilityChanged)
+    if ns.Flights then
+        ns.Flights.Init(settings)
+        events:RegisterEvent("TAXIMAP_OPENED")
+        events:RegisterEvent("TAXIMAP_CLOSED")
+        pcall(events.RegisterEvent, events, "TAXI_NODE_STATUS_CHANGED")
+    end
+    if settings.showFlights and (not ns.Flights or not ns.FlightTimes) then
+        message("Flight board files didn't load. Restart WoW to pick up the new addon files.")
+    end
     if not ns.MapBoards then
         message("Map boards didn't load. Restart WoW to pick up the new addon file.")
     end
@@ -227,6 +248,12 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(_, event, unit, ...)
     if event == "PLAYER_LOGIN" then
         login()
+    elseif event == "TAXIMAP_OPENED" then
+        ns.Flights.MapOpened()
+    elseif event == "TAXIMAP_CLOSED" then
+        ns.Flights.MapClosed()
+    elseif event == "TAXI_NODE_STATUS_CHANGED" then
+        ns.Flights.MapChanged()
     elseif event == "PLAYER_ENTERING_WORLD" then
         cancelPoll()
         ns.Observer.Reset()
@@ -238,6 +265,7 @@ events:SetScript("OnEvent", function(_, event, unit, ...)
         poll()
     elseif event == "PLAYER_LEAVING_WORLD" then
         cancelPoll()
+        if ns.Flights then ns.Flights.Suspend() end
         ns.Observer.Reset()
         ns.Standalone.StopTram()
         nearby, screenArea, active, remote, inWorld = {}, {}, {}, {}, false
@@ -324,10 +352,13 @@ local function debugTarget(write)
     if path and not settings.showCaptains then display = "captain boards off"
     elseif not path and not settings.showDockmasters then display = "dockmaster boards off"
     else display = ns.Plates.Describe(id, all) end
-    if stop and not settings.showAllFactions and not visible(all, ns.Routes.PlayerFaction())[key] then
-        display = "opposing faction hidden · /doclock factions on"
-    elseif screenStops[key] then
-        display = display .. " · on screen"
+    if stop then
+        local shown, relation = showRoute(key, stop, ns.Routes.PlayerFaction())
+        if not shown then
+            display = relation .. " routes hidden · /doclock " .. relation .. " on"
+        elseif screenStops[key] then
+            display = display .. " · on screen"
+        end
     end
     write(string.format("NPC %s · map %s · service %s · side %s · age %s · %s · %s · %s%s",
         id or "unavailable", mapID(), service or "unmapped", side or "-",
@@ -475,21 +506,27 @@ SlashCmdList.DOCKOCLOCK = function(input)
         message("Stops for /doclock sign and /doclock captain · " .. table.concat(parts, " · "))
     elseif cmd == "settings" then
         if not ns.Options.Open() then
-            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/captains/map/factions on/off, station/billboard/screen/map 50–150.")
+            message("Open Settings > AddOns > Dock O’Clock or use /doclock sound on/off, tick on/off/1/5, volume 0–100, screen/dockmasters/captains/map/flights/flightsound on/off, friendly/neutral/hostile on/off, station/billboard/screen/map 50–150.")
         end
     elseif cmd == "anchor" then
         local changed = ns.Options.Change(cmd, arg)
         local status = string.format("Screen position X %d · Y %d down from top", settings.screenX, settings.screenY)
         if not changed then status = status .. " · /doclock anchor X Y or /doclock anchor reset" end
         message(status)
-    elseif ((cmd == "screen" or cmd == "map") and not number) or cmd == "dockmasters" or cmd == "captains" or cmd == "factions" or cmd == "fallback" then
+    elseif ((cmd == "screen" or cmd == "map") and not number) or cmd == "dockmasters" or cmd == "captains"
+        or cmd == "flights" or cmd == "flightsound" or cmd == "friendly" or cmd == "neutral"
+        or cmd == "hostile" or cmd == "factions" or cmd == "fallback" then
         local key = cmd == "fallback" and "screen" or cmd
         local changed = (arg == "on" or arg == "off") and ns.Options.Change(key, arg)
         local status = "Screen board " .. (settings.showDockBoard and "on" or "off")
             .. " · dockmaster boards " .. (settings.showDockmasters and "on" or "off")
             .. " · captain boards " .. (settings.showCaptains and "on" or "off")
             .. " · map boards " .. (settings.showMapBoards and "on" or "off")
-            .. " · all factions " .. (settings.showAllFactions and "on" or "off")
+            .. " · flight boards " .. (settings.showFlights and "on" or "off")
+            .. " · flight sound " .. (settings.flightSound and "on" or "off")
+            .. " · friendly " .. (settings.showFriendly and "on" or "off")
+            .. " · neutral " .. (settings.showNeutral and "on" or "off")
+            .. " · hostile " .. (settings.showHostile and "on" or "off")
         if not changed then status = status .. " · /doclock " .. key .. " on/off" end
         message(status)
     elseif cmd == "station" or cmd == "billboard" or cmd == "screen" or cmd == "map" then
@@ -541,6 +578,6 @@ SlashCmdList.DOCKOCLOCK = function(input)
         render()
         message("Nameplate offset " .. settings.offset)
     else
-        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, captains on/off, captain [stop], map on/off, factions on/off, sign [stop] [all], unsign [number], signs [clear], stops, tram [reset], world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, calibration, offset 0–100, sync on/off/stats/reset")
+        message("/doclock board, screen on/off, anchor X Y or reset, dockmasters on/off, captains on/off, captain [stop], map on/off, friendly/neutral/hostile on/off, factions on/off, flights/flightsound on/off, sign [stop] [all], unsign [number], signs [clear], stops, tram [reset], world, bind/unbind north/west/south, settings, station/billboard/screen/map 50–150, sound on/off/all/board, tick on/off/1/5, volume 0–100, demo, replay, test, debug, calibration, offset 0–100, sync on/off/stats/reset")
     end
 end

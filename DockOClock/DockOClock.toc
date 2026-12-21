@@ -1,8 +1,8 @@
 ## Interface: 16001, 16002
 ## Title: Dock O’Clock
-## Notes: Track boats, zeppelins and Skycutters at the dock and on the world map. Click the minimap watch for departures and arrivals.
+## Notes: Track boats, zeppelins, Skycutters and trams, and count down to landing on flight paths.
 ## Author: bruteostrich
-## Version: 0.5.2
+## Version: 0.5.3
 ## OptionalDeps: VoyagerForever, NauticusClassicResurrected, QuestieDB
 ## SavedVariables: DockOClockSightings, DockOClockNauticus
 ## SavedVariablesPerCharacter: DockOClockDB
@@ -33,5 +33,7 @@ World.lua
 Station.lua
 Minimap.lua
 MapBoards.lua
+FlightTimes.lua
+Flights.lua
 Debug.lua
 Main.lua

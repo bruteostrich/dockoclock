@@ -1,6 +1,6 @@
 local ns, _, openMap = ...
 local boards, server, now = ns.MapBoards, 1797350400, 0
-local db = {showMapBoards = true, showAllFactions = true, showDockBoard = false}
+local db = {showMapBoards = true, showFriendly = true, showNeutral = true, showHostile = true, showDockBoard = false}
 local layer, requests, snapshots, fields = nil, 0, 0, {}
 local detail, pointer, focus, clipped, screenTop
 local id, scale, instance = 1444, 1, 1
@@ -213,16 +213,29 @@ db.mapScale = 100
 id = 1434
 layer:OnUpdate(.02)
 checkLayout(3)
-db.showAllFactions = false
+db.showHostile = false
 boards.Refresh(db, server)
 checkLayout(1)
 assert(fields["boat-bootybay-ratchet:a"].frame.shown)
+db.showNeutral = false
+boards.Refresh(db, server)
+checkLayout(0)
+db.showHostile = true
+boards.Refresh(db, server)
+checkLayout(2)
+assert(not fields["boat-bootybay-ratchet:a"].frame.shown)
+db.showNeutral, db.showHostile = true, false
 instance, id = 2991, 2521
 layer:OnUpdate(.02)
 checkLayout(1)
-db.showAllFactions, id = true, 2665
+db.showHostile, id = true, 2665
 boards.Refresh(db, server)
 checkLayout(2)
+db.showFriendly = false
+boards.Refresh(db, server)
+checkLayout(1)
+assert(fields["airship-zephras-mulgore:a"].frame.shown)
+db.showFriendly = true
 id = 947
 layer:OnUpdate(.02)
 checkLayout(0)
@@ -317,10 +330,19 @@ scale, canvas.w, canvas.h, id, db.mapScale = 1, 900, 600, 947, 100
 boards.Refresh(db, server)
 assert(layer.level > stitch.artTop)
 checkLayout(23)
-db.showAllFactions = false
+db.showHostile = false
 boards.Refresh(db, server)
 checkLayout(16)
-db.showAllFactions = true
+db.showFriendly = false
+boards.Refresh(db, server)
+checkLayout(4)
+db.showNeutral = false
+boards.Refresh(db, server)
+checkLayout(0)
+db.showHostile = true
+boards.Refresh(db, server)
+checkLayout(7)
+db.showFriendly, db.showNeutral = true, true
 boards.Refresh(db, server)
 checkLayout(23)
 

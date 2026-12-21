@@ -1,5 +1,12 @@
 # Dock O’Clock
 
+## 0.5.3
+
+- Flight master rides now show a split-flap countdown that rolls at takeoff and again 30 seconds before landing. Flight board and Flight sounds both start on and can be turned off separately.
+- Flight timers learn from completed rides, account for Frequent Flier and can use matching times from Preflight Forever. A `~` marks built-in estimates. Recorded flight times stay on your character.
+- Friendly, Neutral and Hostile checkboxes replace All factions for nearby boards and map timers. Existing preferences carry over.
+- At Menethil Harbor, the Theramore screen board appears to the left of Southshore.
+
 ## 0.5.2
 
 - Fixed port timers disappearing on OpenMap when you zoom in or pan across a zone boundary. Timers now follow visible ports at every zoom level on the stitched map, including the whole-world view.

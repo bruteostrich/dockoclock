@@ -8,8 +8,16 @@ local SIGN_ROWS, SIGN_TOP, SIGN_PITCH = 5, 440, 28
 local SIGN_HEADER = SIGN_TOP - 50
 local visibilityKeys = {
     dockmasters = "showDockmasters", captains = "showCaptains", screen = "showDockBoard",
-    map = "showMapBoards", factions = "showAllFactions",
+    map = "showMapBoards", flights = "showFlights", flightsound = "flightSound",
+    friendly = "showFriendly", neutral = "showNeutral", hostile = "showHostile",
 }
+
+-- Use the station's faction rules with the small boards' own preferences.
+-- Until WoW identifies the player, only neutral routes can be classified.
+function Options.ShowRoute(settings, faction, mine)
+    local relation = ns.Station.Relation(faction, mine)
+    return not relation or settings[visibilityKeys[relation]] ~= false, relation
+end
 
 local function sizePercent(value)
     if type(value) == "number" and value >= MIN_SIZE and value <= MAX_SIZE then
@@ -47,6 +55,16 @@ local function apply(enabled)
 end
 
 function Options.Change(cmd, arg)
+    -- Preserve the old slash command as two presets for the three filters.
+    if cmd == "factions" and (arg == "on" or arg == "off") then
+        local hostile = arg == "on"
+        if not db.showFriendly or not db.showNeutral or db.showHostile ~= hostile then
+            db.showFriendly, db.showNeutral, db.showHostile = true, true, hostile
+            if refresh then refresh() end
+            if visibilityChanged then visibilityChanged("showHostile") end
+        end
+        return true
+    end
     local setting = visibilityKeys[cmd]
     if setting and (arg == "on" or arg == "off") then
         local enabled = arg == "on"
@@ -169,24 +187,19 @@ local function build(panel)
         return control
     end
     local function button(x, caption, kind)
-        local control = action(x, 222, 124, caption, function() ns.Audio.Preview(kind) end)
+        local control = action(x, 251, 124, caption, function() ns.Audio.Preview(kind) end)
         control:SetHeight(26)
         return control
     end
     local function slider(name, key, caption, y, minimum, maximum, step, lowText, highText)
         local control = CreateFrame("Slider", name, panel, "UISliderTemplate")
         control:SetOrientation("HORIZONTAL")
-        if key == "volume" then
-            text(y - 22, caption, "GameFontNormal")
-            control:SetPoint("TOPLEFT", 22, -y)
-        else
-            control:SetPoint("TOPLEFT", 190, -y)
-            local label = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-            label:SetSize(158, 20)
-            label:SetPoint("RIGHT", control, "LEFT", -12, 0)
-            label:SetJustifyH("LEFT")
-            label:SetText(caption)
-        end
+        control:SetPoint("TOPLEFT", 190, -y)
+        local label = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        label:SetSize(158, 20)
+        label:SetPoint("RIGHT", control, "LEFT", -12, 0)
+        label:SetJustifyH("LEFT")
+        label:SetText(caption)
         control:SetPoint("TOPRIGHT", -86, -y)
         control:SetHeight(18)
         control:SetMinMaxValues(minimum, maximum)
@@ -221,23 +234,32 @@ local function build(panel)
         "Show nearby transports even when no dockmaster is visible. Use /doclock screen on or off. Screen position moves the whole row. Negative X moves left, positive X moves right and Y measures down from the top.")
     local map = checkbox("map", 428, 40, "Map boards", 106,
         "Show departure timers beside ports on the world map. Hover over a timer for the route, docking time and timing source. Green means boarding. A ~ marks an estimate. Use /doclock map on or off. Adjust Map board size below or type /doclock map 85 for 85%.")
-    local factions = checkbox("factions", 537, 40, "All factions", 107,
-        "Include opposing-faction routes on dockmaster, captain, screen and map boards. Turn off for friendly and neutral routes only. The station board has separate filters. Use /doclock factions on or off.")
+    local flights = checkbox("flights", 537, 40, "Flight board", 107,
+        "Show your destination and time to landing on a flight master ride. Uses Screen position and Screen board size, even when Screen board is off. A ~ marks an estimate.\n\n/doclock flights on or off")
+    local function filter(key, x, caption, group)
+        return checkbox(key, x, 69, caption, 112,
+            "Show " .. group .. " on dockmaster, captain, screen and map boards. The station board has separate filters. Your own flight timer is independent.\n\n/doclock " .. key .. " on or off")
+    end
+    local friendly = filter("friendly", 16, "Friendly", "your faction’s routes")
+    local neutral = filter("neutral", 173, "Neutral", "routes open to both factions")
+    local hostile = filter("hostile", 307, "Hostile", "the opposing faction’s routes")
+    local flightSound = checkbox("flightsound", 428, 69, "Flight sounds", 180,
+        "Play rolls and countdown ticks on your flight board. Play board sounds, tick frequency and Board volume still apply.\n\n/doclock flightsound on or off")
     -- The four size tracks share one pair of range labels below the last row.
-    local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 74,
+    local station = slider("DockOClockStationScaleSlider", "station", "Station board size", 103,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Dockmaster board size", 101,
+    local billboard = slider("DockOClockBillboardScaleSlider", "billboard", "Dockmaster board size", 130,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local screenSize = slider("DockOClockScreenScaleSlider", "screen", "Screen board size", 128,
+    local screenSize = slider("DockOClockScreenScaleSlider", "screen", "Screen board size", 157,
         MIN_SIZE, MAX_SIZE, SIZE_STEP)
-    local mapSize = slider("DockOClockMapScaleSlider", "map", "Map board size", 155,
+    local mapSize = slider("DockOClockMapScaleSlider", "map", "Map board size", 184,
         MIN_SIZE, MAX_SIZE, SIZE_STEP, MIN_SIZE .. "%", MAX_SIZE .. "%")
     local position = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    position:SetPoint("TOPLEFT", 20, -199)
+    position:SetPoint("TOPLEFT", 20, -228)
     local function field(left, caption)
         local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
         box:SetSize(60, 24)
-        box:SetPoint("TOPLEFT", left, -193)
+        box:SetPoint("TOPLEFT", left, -222)
         box:SetAutoFocus(false)
         local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         label:SetPoint("RIGHT", box, "LEFT", -12, 0)
@@ -266,18 +288,18 @@ local function build(panel)
             other:HighlightText()
         end)
     end
-    action(494, 193, 72, "Apply", applyPosition)
-    action(572, 193, 72, "Reset", function() Options.Change("anchor", "reset") end)
-    local master = checkbox("sound", 16, 222, "Play board sounds")
-    local tick = checkbox("tick", 16, 250, "Play countdown ticks")
-    local five = checkbox("tickEvery", 40, 280, "Only tick on 5 and 0")
+    action(494, 222, 72, "Apply", applyPosition)
+    action(572, 222, 72, "Reset", function() Options.Change("anchor", "reset") end)
+    local master = checkbox("sound", 16, 251, "Play board sounds")
+    local tick = checkbox("tick", 16, 279, "Play countdown ticks")
+    local five = checkbox("tickEvery", 40, 308, "Only tick on 5 and 0")
     local volume = slider("DockOClockVolumeSlider", "volume", "Board volume", 344,
         0, 100, 10, "Silent", "Full")
     -- Preview controls share the sound section with the checkboxes so
     -- all five sign rows fit inside the 600-unit Settings canvas.
     local rollTest = button(354, "Test roll", "opening")
     local tickTest = button(488, "Test tick", "tick")
-    local hint = text(258, "", "GameFontHighlightSmall", 354)
+    local hint = text(284, "", "GameFontHighlightSmall", 354)
 
     -- Signs: boards the player put over NPCs with /doclock sign. Each row
     -- steps through stops or removes its sign. Five rows to a page.
@@ -408,7 +430,11 @@ local function build(panel)
         captains:SetChecked(db.showCaptains)
         screen:SetChecked(db.showDockBoard)
         map:SetChecked(db.showMapBoards)
-        factions:SetChecked(db.showAllFactions)
+        flights:SetChecked(db.showFlights)
+        flightSound:SetChecked(db.flightSound)
+        friendly:SetChecked(db.showFriendly)
+        neutral:SetChecked(db.showNeutral)
+        hostile:SetChecked(db.showHostile)
         master:SetChecked(enabled)
         tick:SetChecked(db.tick)
         five:SetChecked(db.tickEvery == 5)
@@ -465,6 +491,9 @@ end
 
 function Options.Init(settings, onLayoutChanged, onVisibilityChanged)
     db, layoutChanged, visibilityChanged = settings, onLayoutChanged, onVisibilityChanged
+    -- The former All factions checkbox only controlled hostile routes.
+    if db.showHostile == nil then db.showHostile = db.showAllFactions ~= false end
+    db.showAllFactions = nil
     for _, key in pairs(visibilityKeys) do db[key] = db[key] ~= false end
     db.stationScale = sizePercent(db.stationScale) or 100
     db.billboardScale = sizePercent(db.billboardScale) or 100

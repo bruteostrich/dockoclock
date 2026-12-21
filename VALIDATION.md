@@ -1,4 +1,10 @@
-# Dock O’Clock 0.5.2 validation
+# Dock O’Clock 0.5.3 validation
+
+## Flight boards and route filters
+
+Simulated flights cover booking, takeoff, intermediate stops, early landing, UI reloads, Frequent Flier and learning at the correct destination. The board rolls once as it crosses 30 seconds, including when a poll skips from 31 to 29. Tests cover muted flights, continued countdowns during the roll and dock audio after landing.
+
+Settings tests cover migration from **All factions**, separate station filters and immediate map updates. The Menethil Harbor test checks that Theramore appears left of Southshore.
 
 ## OpenMap fix, 20 December 2026
 
@@ -42,6 +48,8 @@ Run `npm ci --ignore-scripts` and `npm test` from the repository root. See [Deve
 - WoW rejected YELL with `InvalidChatType`. Once detection was enabled, `/doclock sync stats` showed **YELL unavailable** and no further YELL failures. Guild and Battle.net sends increased, but no player timing reports arrived.
 
 ## Remaining live checks
+
+- [ ] **Ride a flight path twice.** Compare landing time with the initial estimate and the recorded time on the second ride. Check the 30-second roll with Flight sounds on and off. Verify an early stop leaves the full route time intact.
 
 - [ ] **Check the Auberdine–Rut’theran captain board** with NPC 280602 in view. Check the switch from departure to arrival, the destination on the return trip, and the independent **Captain boards** checkbox.
 - [ ] Open `/docklock debug` at a dock. Switch targets, click **Refresh** and copy the new reading with Ctrl+C. Check scrolling and copying **All reports**.

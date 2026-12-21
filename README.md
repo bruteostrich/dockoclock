@@ -1,6 +1,6 @@
-# Dock O’Clock 0.5.2
+# Dock O’Clock 0.5.3
 
-Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. Open the world map to check a port or click the minimap watch to see all departures and arrivals.
+Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. On a flight path, the board counts down to landing. Open the world map to check a port or click the minimap watch to see all departures and arrivals.
 
 ## Install
 
@@ -58,6 +58,14 @@ A new status takes 2.15 seconds. Each second, just the changing digits flip in 1
 
 **Try it at the pier.** With a board visible, type `/doclock demo` to see a 13-second countdown and boarding example. The destination reads **DEMO ONLY** throughout. The real board returns automatically or immediately with `/doclock replay`. Sample times stay on the display and never enter observation history or sharing.
 
+## Flight board
+
+Choose a destination at a flight master. After takeoff, a split-flap board shows your destination and time to landing in the usual screen position. The whole board rolls again with 30 seconds left. It replaces nearby dock countdowns for the ride. Landing restores them. You can leave **Flight board** on even if **Screen board** is off.
+
+A `~` marks an estimate. Dock O’Clock uses your character’s last completed flight on the same path, including intermediate stops. If available, it can also read a matching time from Preflight Forever. Otherwise it uses built-in flight estimates. Times adjust for Frequent Flier. Dock O’Clock only saves a new time after a verified landing near the destination. Flight times stay on your character.
+
+If there’s no timing yet, the board reads **IN FLIGHT**. If the countdown runs out before touchdown, it reads **ARRIVING**. Requesting an early stop on a connecting flight clears the original countdown.
+
 ## Captain boards
 
 Three ships have built-in captain boards on the PTR.
@@ -82,7 +90,8 @@ Type `/doclock settings` or go to **Settings → AddOns → Dock O’Clock**. Bo
 - **Captain boards** controls timers above ship captains independently of **Dockmaster boards**. Both checkboxes start on.
 - **Screen board** controls the row of nearby countdowns. It starts on. You can hide all nearby boards and still collect timings and use the station board.
 - **Map boards** controls the small departure countdowns on the world map.
-- **All factions** starts on. At Grom’gol, for example, Alliance characters see both **Orgrimmar** and **Undercity**. Uncheck it to limit the screen, NPC and map boards to friendly and neutral routes. The station board has its own filters.
+- **Flight board** and **Flight sounds** start on. You can mute just the flight board. Its rolls and ticks follow your main sound, volume and tick settings.
+- **Friendly**, **Neutral** and **Hostile** filter screen, dockmaster, captain and map boards. Select any combination. All three start on for new characters. If you had **All factions** off, **Hostile** starts off. The station board keeps its own filters, and these choices never hide your flight timer.
 - **Station board size**, **Dockmaster board size**, **Screen board size** and **Map board size** adjust independently from 50% to 150% in 5% steps. All start at 100% on a new character. When upgrading, both dockmaster and screen boards keep your old small board size until you change them.
 - **Screen position** moves the whole row at every stop. Enter whole UI units and click **Apply** or press Enter. X starts at the horizontal center, with negative values to the left and positive values to the right. Y measures down from the top. **Reset** restores X 0 and Y 52. If the row would run off the screen, it shifts to fit and returns to your saved position when there’s room.
 - At 100%, each dockmaster board is about 4.6 yards wide. Try `/doclock billboard 75` for 3.45 yards. Use `/doclock billboard screen` for a fixed size or `/doclock billboard world` to restore distance scaling. Both modes use **Dockmaster board size**.
@@ -103,7 +112,7 @@ To teach it the route yourself, **stand still on deck for at least three seconds
 
 **Dalaran ↔ Zephras Isle** uses the Alliance Skycutter at Valanaar Skydocks. In standalone mode you can also wait close to Arcanist Laurain in Dalaran or the High Order Dockmaster on Zephras Isle. Dock O’Clock can learn a fresh timing when it hears that attendant’s English arrival announcement for this route. Both directions use the same observation.
 
-**Mulgore ↔ Zephras Isle** uses the separate Horde Skycutter. Brix Xizzix on Skywatcher Plateau shows **Zephras Isle**. The Windshapers Dockmaster on the island shows **Mulgore**. Alliance players can use **All factions** for the nearby boards and **Hostile** to include the route on the station board.
+**Mulgore ↔ Zephras Isle** uses the separate Horde Skycutter. Brix Xizzix on Skywatcher Plateau shows **Zephras Isle**. The Windshapers Dockmaster on the island shows **Mulgore**. Alliance players can enable **Hostile** in Settings for nearby boards and on the station board for its timetable.
 
 Dock O’Clock uses a measured 6:18.5 circuit for this Skycutter. The flight takes about 1:43 from Mulgore and 2:35 from Zephras Isle, with about a minute for boarding at each end. The addon converts older saved and shared timings when it can identify the original arrival or departure. A fresh ride updates both directions.
 
@@ -256,7 +265,10 @@ Use `/doclock unbind west` to clear the west binding and leave separately placed
 | `/doclock screen on` or `/doclock screen off` | Show or hide the screen board near transports. The older `/doclock fallback` command also works. |
 | `/doclock map on` or `/doclock map off` | Show or hide the world map departure boards. |
 | `/doclock map 85` | Set map boards to 85% without changing their visibility. Accepts 50–150. |
-| `/doclock factions on` or `/doclock factions off` | Include or hide opposing-faction routes on the screen, NPC and map boards. |
+| `/doclock flights on` or `/doclock flights off` | Show or hide your flight countdown. |
+| `/doclock flightsound on` or `/doclock flightsound off` | Enable or mute flight rolls and ticks. |
+| `/doclock friendly on`, `/doclock neutral on`, `/doclock hostile on` | Show the chosen routes on screen, NPC and map boards. Use `off` to hide each group. |
+| `/doclock factions on` or `/doclock factions off` | Show all three groups or only friendly and neutral routes. |
 | `/doclock dockmasters on` or `/doclock dockmasters off` | Show or hide dockmaster boards and custom signs. |
 | `/doclock captains on` or `/doclock captains off` | Show or hide [captain boards](#captain-boards). |
 | `/doclock captain [stop]` | Assign the targeted captain to the ship at your dock or the route of a named or numbered stop. |
@@ -358,6 +370,8 @@ To rebuild the 42 Ogg files from the edited preview WAVs, use FFmpeg with libvor
 The opening animation and sound levels use the pier points from `Paths.lua` with adjustments for Grizzlowe, Grimble, Sadi, Idrieth Mossgrove, Raul Sweete, Thamarian, Nessa Shadowsong, Don Pompa, Adam Lind, Decedra Willham and the four Skycutter attendants in `Routes.lua`. Locations were checked against QuestieDB Forever 1.1.15 and converted using the Forever map bounds. In Feralas, the overhead boards use [Jadenvis Seawatcher’s recorded position](https://www.wowforeverfriends.org/npcs/3700/) on the island and Zorbin Fandazzle’s on the mainland. The screen countdowns and map markers stay at their respective docks. No Questie installation is required.
 
 ## Route data credits
+
+`FlightTimes.lua` adapts Preflight Forever’s estimates from the Classic Era and Forever data in [InFlight](https://github.com/LudiusMaximus/InFlight/blob/4b2b3baed78b13c129405330e5abbdc0c0d6b8fd/Defaults.lua). The file includes the MIT notices. For 20 missing flight connections, estimates use path lengths derived from Blizzard’s Forever taxi data.
 
 Eleven routes on 1.60.1 use the circuit lengths and dock times from Cloverdev’s [Azeroth Tripview 1.16.3](https://www.curseforge.com/wow/addons/tripview/files/10051558) under GPLv3. On 1.60.2, two of those routes use new estimates calculated from [Blizzard’s TaxiPathNode data for build 71567](https://wago.tools/db2/TaxiPathNode/csv?build=1.60.2.71567). The uncertainty values in `OneForAll.lua` and the clock rollover calculation follow Smoergi’s [OneForAll Forever](https://www.curseforge.com/wow/addons/oneforall-forever) 6.17.0. On 1.60.1, observed departures matched the Stormwind schedule within 0.3 seconds over 603 circuits and the Dalaran schedule within 0.8 seconds over 196 circuits.
 

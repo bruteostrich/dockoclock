@@ -4,6 +4,7 @@ ns.Display = Display
 
 local MEDIA = "Interface\\AddOns\\" .. addon .. "\\Media\\"
 local OPEN, CHANGE, TICK = 2.75, 2.15, 0.145
+local FLIGHT_REMINDER = 30
 local ivory = { 1, 0.97, 0.87 }
 local gold, green = { 1, 0.80, 0.38 }, { 0.53, 0.94, 0.69 }
 local red, gray = { 1, 0.57, 0.47 }, { 0.78, 0.81, 0.84 }
@@ -229,6 +230,8 @@ function Display.ResetFields(label)
 end
 
 local function words(state, captain)
+    if state.phase == "flight" and not state.seconds then return "IN FLIGHT ", "--:--", gray end
+    if state.phase == "landing" then return "ARRIVING  ", "00:00", gold end
     if not state.seconds then return "NO TIMING ", "--:--", gray end
     local secs = state.seconds
     local clock = string.format("%02d:%02d", math.floor(secs/60), secs%60)
@@ -337,7 +340,7 @@ end
 function Display.Clear(label)
     label.frame:SetScript("OnUpdate", nil)
     ns.Audio.Stop(label)
-    label.demoAt = nil
+    label.demoAt, label.flightSeconds = nil, nil
     if label.tramLayout then
         light(label.signals.left, nil)
         light(label.signals.right, nil)
@@ -373,6 +376,14 @@ function Display.Update(label, destination, state, returning, stop)
         if label.destination.text then Display.Clear(label) end
         if layout then tramPanel(label, layout) end
     end
+    -- Replay the whole board once when the flight crosses 30 seconds.
+    -- A late poll can skip :30, and several redraws can share one second.
+    local remaining = state.phase == "flight" and state.seconds or nil
+    if remaining and remaining <= FLIGHT_REMINDER
+        and label.flightSeconds and label.flightSeconds > FLIGHT_REMINDER then
+        Display.Clear(label)
+    end
+    label.flightSeconds = remaining
     -- Track changes can precede the next digit change. Update lamps first
     -- without restarting the opening roll when another train takes over.
     if layout then tramSignals(label, stop.tramSide, state) end
@@ -406,6 +417,11 @@ end
 -- pier appearing or disappearing never restarts a neighboring countdown.
 local dock, pool = {}, {}
 local GAP, MARGIN = 6, 16
+-- Match the two piers as seen from town at Menethil Harbor.
+local screenOrder = {
+    ["boat-menethil-theramore:a"] = 1,
+    ["boat-menethil-southshore:a"] = 2,
+}
 
 local function releaseDock(key, label)
     label.frame:Hide()
@@ -425,6 +441,8 @@ function Display.RenderDock(nearby, settings, previousPlates)
     local keys = {}
     for key in pairs(nearby) do keys[#keys + 1] = key end
     table.sort(keys, function(a, b)
+        local first, second = screenOrder[a] or 0, screenOrder[b] or 0
+        if first ~= second then return first < second end
         local left, right = nearby[a].destination, nearby[b].destination
         if left == right then return a < b end
         return left < right
@@ -453,6 +471,9 @@ function Display.RenderDock(nearby, settings, previousPlates)
             label.frame:SetPoint("TOP", UIParent, "TOP", x, y)
             label.x, label.y, label.scale = x, y, scale
         end
+        -- Screen labels are pooled between flight and dock boards.
+        if stop.silent and not label.silent then ns.Audio.Stop(label) end
+        label.silent = stop.silent
         -- Enabling the screen copy of a visible board needn't replay it.
         Display.Update(label, stop.destination, stop.state, entering and previousPlates[key])
         label.frame:Show()

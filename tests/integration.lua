@@ -1660,9 +1660,11 @@ do
     tick(1)
     assert(copies("Theramore") == early and not select(2, copies("Theramore")))
     assert(copies("Southshore") and select(2, copies("Southshore")).parent == don)
+    assert(early.x < copies("Southshore").x, "Southshore belongs on the right at Menethil")
     x, y = -3905.2, -585.8 + 235
     tick(1)
     assert(copies("Theramore") == early and not copies("Southshore"))
+    assert(early.x == 0, "the remaining screen board should recenter")
     menethil("screen off")
     none()
     menethil("screen on")
@@ -1696,10 +1698,12 @@ do
     tick(1)
     local otherPier, otherPlate = copies("Southshore")
     assert(otherPier and not otherPlate and select(2, copies("Theramore")).parent == adam)
+    assert(copies("Theramore").x < otherPier.x)
     x, y = -3720.63, -596.35
     tick(1)
     assert(copies("Southshore") == otherPier and select(2, copies("Southshore")).parent == don)
     assert(copies("Theramore") and not select(2, copies("Theramore")))
+    assert(copies("Theramore").x < otherPier.x, "walking between piers reversed the screen boards")
 
     -- Enter Theramore from town, then leave past the ship. Only the
     -- screen countdown gets the extra range at both ends of the pier.
@@ -1877,31 +1881,147 @@ do
             local card, npc = copies(destination)
             assert(card and npc and npc.parent == owner and card.displayClock == npc.displayClock)
         end
-        assert(DockOClockDB.showAllFactions and not DockOClockDB.boardHostile)
+        assert(DockOClockDB.showHostile and not DockOClockDB.boardHostile)
     end
     gromgol()
     command("factions off")
     none()
     guids.target = guids[one]
     command("debug chat")
-    assert(messages[#messages]:find("/doclock factions on", 1, true))
+    assert(messages[#messages]:find("/doclock hostile on", 1, true))
     command = login(nil)
     none()
-    assert(not DockOClockDB.showAllFactions)
+    assert(not DockOClockDB.showHostile)
+    command("hostile on")
+    command("friendly off")
+    command("neutral off")
+    gromgol()
+    assert(not DockOClockDB.showFriendly and not DockOClockDB.showNeutral)
     command("factions on")
+    assert(DockOClockDB.showFriendly and DockOClockDB.showNeutral)
     gromgol()
     command("factions off")
     x, y = -14298, 539
     tick(1)
     assert(copies("Ratchet"), "a neutral departure was filtered out")
+    command("neutral off")
+    none()
+    command = login(nil)
+    none()
+    assert(DockOClockDB.boardNeutral and not DockOClockDB.showNeutral)
     x, y = -8625.16, 1271.52
     tick(1)
     assert(copies("Auberdine"), "a friendly departure was filtered out")
+    command("friendly off")
+    none()
+    command("friendly on")
+    assert(copies("Auberdine") and not DockOClockDB.showHostile and not DockOClockDB.showNeutral)
     function UnitFactionGroup() return "Horde" end
     tick(1)
     none()
     command("factions on")
     assert(copies("Auberdine"))
+
+    -- A taxi owns the screen during flight, independently of dock boards,
+    -- sound and faction filters. Landing restores the regular dock display.
+    do
+        local faction, hooks, airborne, available, ready = UnitFactionGroup, {}, false, true, false
+        function UnitFactionGroup() return "Alliance" end
+        function hooksecurefunc(name, callback) hooks[name] = callback end
+        function UnitOnTaxi(unit) return unit == "player" and airborne end
+        function GetTaxiMapID() if available then return 1415 end end
+        C_TaxiMap = {}
+        function C_TaxiMap.GetAllTaxiNodes(mapID)
+            if not ready or mapID ~= 1415 then return {} end
+            return {
+                { slotIndex = 1, nodeID = 2, state = 0, name = "Stormwind" },
+                { slotIndex = 2, nodeID = 6, state = 1, name = "Ironforge, Dun Morogh" },
+            }
+        end
+        function GetNumRoutes(slot) if slot == 2 then return 1 end end
+        function TaxiGetNodeSlot(slot, hop, from) return from and 1 or 2 end
+        function TakeTaxiNode(slot)
+            -- The client can close the map before the selection post-hook.
+            fire("TAXIMAP_CLOSED")
+            available = false
+            fire("TAXI_NODE_STATUS_CHANGED")
+            hooks.TakeTaxiNode(slot)
+        end
+        DockOClockDB = {sync = false, sound = "all", flightTimes = {["Alliance:2:6"] = 60}}
+        played, stopped, plates, guids = {}, {}, {}, {}
+        command = login(nil)
+        assert(DockOClockDB.showFlights and DockOClockDB.flightSound)
+        local card = assert(copies("Auberdine"))
+        fire("TAXIMAP_OPENED")
+        ready = true
+        fire("TAXI_NODE_STATUS_CHANGED")
+        TakeTaxiNode(2)
+        tick(1)
+        assert(copies("Auberdine") == card and not copies("Ironforge"))
+        airborne = true
+        tick(1)
+        assert(copies("Ironforge") == card and card.displayClock == "01:00" and not copies("Auberdine"))
+        local roll = #played
+        assert(roll > 1 and not stopped[roll] and played[roll].path:find("Opening", 1, true))
+        command("screen off")
+        command("friendly off")
+        command("flightsound off")
+        assert(copies("Ironforge") == card and card.silent and stopped[roll])
+        tick(1)
+        assert(card.displayClock == "00:59")
+        command("flights off")
+        none()
+        command("flights on")
+        assert(copies("Ironforge") == card and card.silent)
+        command("screen on")
+        command("friendly on")
+        assert(not copies("Auberdine"))
+        fire("PLAYER_LEAVING_WORLD")
+        none()
+        fire("PLAYER_ENTERING_WORLD")
+        for i = 1, 5 do tick(1) end
+        assert(copies("Ironforge") == card and card.displayClock == "00:54" and #played == roll)
+        local function checkReminder()
+            assert(card.displayClock == "00:31")
+            tick(1)
+            assert(card.displayClock == "00:30" and card.onUpdate)
+            -- Even the opening clock digits settle within 0.75s. The
+            -- destination and status drums must still be turning.
+            clock = clock + .75
+            card:onUpdate(.75)
+            assert(card.onUpdate, "only the digits rolled at 30 seconds")
+            for remaining = 29, 27, -1 do
+                tick(1)
+                assert(copies("Ironforge") == card and card.displayClock == "00:" .. remaining)
+            end
+            finishDigitFlip(card) -- no second roll below the threshold
+        end
+        for i = 1, 23 do tick(1) end
+        checkReminder()
+        assert(card.silent and #played == roll)
+        airborne = false
+        tick(1)
+        assert(not copies("Ironforge") and copies("Auberdine") == card and not card.silent)
+        assert(#played == roll + 1 and played[#played].path:find("Opening", 1, true))
+
+        -- With second clicks off, the next flight should still play one
+        -- full opening sound on takeoff and one at the landing reminder.
+        command("tick off")
+        command("flightsound on")
+        DockOClockDB.flightTimes["Alliance:2:6"] = 35
+        available, airborne = true, true
+        fire("TAXIMAP_OPENED")
+        TakeTaxiNode(2)
+        for i = 1, 5 do tick(1) end
+        checkOpening(roll + 2)
+        checkReminder()
+        checkOpening(roll + 3)
+        airborne = false
+        tick(1)
+        UnitFactionGroup = faction
+        hooksecurefunc, UnitOnTaxi, GetTaxiMapID, C_TaxiMap = nil, nil, nil, nil
+        GetNumRoutes, TaxiGetNodeSlot, TakeTaxiNode = nil, nil, nil
+    end
 end
 
 -- Myizz is one stationary NPC in Booty Bay. His customized sign should
@@ -2223,6 +2343,8 @@ do
     x, y, map = -4843, -1283, 0
     attach(one, 4081)
     command = login(nil)
+    assert(DockOClockDB.showAllFactions == nil and not DockOClockDB.showHostile)
+    assert(DockOClockDB.showFriendly and DockOClockDB.showNeutral)
     assert(ironforge(true, true, "FAR", "00:02").countdown == "Arrives in ~0:02")
     assert(#played == 1)
     command("screen off")
@@ -2497,6 +2619,10 @@ do
     checkBillboards(1)
     check(northPier, "Leaves in 0:01", captain)
     command("dockmasters on")
+    inPort("Leaves in 0:01", "Board now · Leaves in 0:01")
+    command("friendly off")
+    checkBillboards(0)
+    command("friendly on")
     inPort("Leaves in 0:01", "Board now · Leaves in 0:01")
     plates[one], guids[one] = nil, nil
     fire("NAME_PLATE_UNIT_REMOVED", one)

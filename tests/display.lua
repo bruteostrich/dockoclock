@@ -297,3 +297,56 @@ city("Stormwind", "NEAR", 58, 71, true)
 run(now + 2.2)
 assert(#sounds == beforeSwitch + 1 and sounds[#sounds] == "Change")
 assert(title() == "TRAM NEAR" and status() == "ARRIVES IN" and clock() == "~00:58")
+
+-- Unknown and elapsed taxi estimates should never tell a rider to board.
+for _, sample in ipairs({
+    { {phase="flight", seconds=89, unconfirmed=true}, "ARRIVES IN", "~01:29" },
+    { {phase="flight", seconds=70}, "ARRIVES IN", "01:10" },
+    { {phase="flight"}, "IN FLIGHT ", "--:--" },
+    { {phase="landing"}, "ARRIVING  ", "00:00" },
+}) do
+    display.Clear(label)
+    display.Update(label, "Ironforge", sample[1], true)
+    assert(title() == "IRONFORGE" and status() == sample[2] and clock() == sample[3])
+end
+
+-- Measured and estimated flights replay all three rows on crossing :30.
+-- A redraw in the same second cannot restart the animation or its sound.
+local function flight(seconds, estimate, restore)
+    display.Update(label, "Ironforge", {phase="flight", seconds=seconds, unconfirmed=estimate}, restore)
+end
+for _, remaining in ipairs({30, 29}) do
+    local estimated = remaining == 29
+    display.Clear(label)
+    run(now + 4)
+    flight(31, estimated, true)
+    local start, before = now + 31 - remaining, #sounds
+    run(start)
+    flight(remaining, estimated)
+    assert(label.active[label.destination[1]] and label.active[label.status[1]] and label.active[label.clock[1]])
+    assert(#sounds == before + 1 and sounds[#sounds] == "Opening")
+    run(start + 0.7)
+    flight(remaining, estimated)
+    assert(label.rollUntil == start + 2.75)
+    for elapsed = 1, 2 do
+        run(start + elapsed)
+        flight(remaining - elapsed, estimated)
+    end
+    run(start + 2.8)
+    assert(title() == "IRONFORGE" and status() == "ARRIVES IN" and not frame.update)
+    assert(clock() == (estimated and "~00:27" or "00:28") and #sounds == before + 1)
+end
+
+-- No extra roll on a short flight, a restored board, or a dock countdown.
+display.Clear(label)
+run(now + 4)
+local before = #sounds
+flight(31, false, true)
+display.Clear(label)
+flight(30, false, true)
+flight(29, false)
+assert(label.rollUntil == now and #sounds == before)
+display.Clear(label)
+display.Update(label, "Ratchet", {phase="waiting", seconds=31}, true)
+display.Update(label, "Ratchet", {phase="waiting", seconds=30})
+assert(not label.active[label.destination[2]] and not label.active[label.status[1]] and #sounds == before)

@@ -24,6 +24,7 @@ local DETAIL_HEIGHT, DETAIL_GAP = 68, 6
 local gold, green, gray = {1, .81, .44}, {.53, .94, .69}, {.73, .79, .81}
 local ivory = {1, .97, .87}
 local layer, canvas, settings, mapID, faction, width, height, lastScale
+local friendly, neutral, hostile
 local stitched, layerLevel, viewLeft, viewTop, viewRight, viewBottom
 local cards, projected, visible = {}, {}, {}
 local nextSnapshot, retryBounds = 0, false
@@ -199,6 +200,7 @@ end
 local function project(id, mine, api)
     clear()
     mapID, faction, stitched, retryBounds = id, mine, api, false
+    friendly, neutral, hostile = settings.showFriendly, settings.showNeutral, settings.showHostile
     local ok, instance, north, west, tall, wide
     if not api then
         if not supported[id] then return end
@@ -208,8 +210,10 @@ local function project(id, mine, api)
             return
         end
     end
+    local eligible = false
     for pathID, path in pairs(ns.Paths) do
-        if not mine or not path.faction or path.faction == mine then
+        if ns.Options.ShowRoute(settings, path.faction, mine) then
+            eligible = true
             for _, pier in ipairs(path.stops) do
                 local u, v
                 if api then
@@ -229,7 +233,7 @@ local function project(id, mine, api)
             end
         end
     end
-    if api and #projected == 0 then retryBounds = true end
+    if api and eligible and #projected == 0 then retryBounds = true end
     -- Stable placement when clocks change order at shared docks.
     table.sort(projected, function(a, b)
         if a.v == b.v then return a.key < b.key end
@@ -346,11 +350,13 @@ local function update(server)
     end
     local api = stitchedMap()
     local mine = faction
-    if server or id ~= mapID then mine = not settings.showAllFactions and ns.Routes.PlayerFaction() end
+    if server or id ~= mapID then mine = ns.Routes.PlayerFaction() end
     -- A missing projection during a map transition can recover on the next
     -- regular poll. Never retry failed coordinate queries at the frame rate.
     if server or id ~= mapID or api ~= stitched then setLayerLevel(api) end
-    if id ~= mapID or api ~= stitched or faction ~= mine or (server and retryBounds) then
+    if id ~= mapID or api ~= stitched or faction ~= mine or (server and retryBounds)
+        or friendly ~= settings.showFriendly or neutral ~= settings.showNeutral
+        or hostile ~= settings.showHostile then
         project(id, mine, api)
     end
     if #projected == 0 then return end
