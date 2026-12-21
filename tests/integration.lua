@@ -2302,7 +2302,7 @@ do
     assert(winner(southPier) == two)
 end
 
--- Both city entrances have screen boards independent of nameplates.
+-- Both city entrances and platforms have screens independent of nameplates.
 -- Ironforge and both platforms also have NPC boards.
 do
     local faction = "Alliance"
@@ -2316,14 +2316,13 @@ do
     DockOClockSightings, DockOClockNauticus = {}, {}
     DockOClockDB = {sync = false, sound = "board", showDockBoard = true, showAllFactions = false}
 
-    local function ironforge(onScreen, onPlate, track, digits)
+    local function tramCopies(onScreen, onPlate)
         local screen, overhead
         for _, frame in ipairs(frames) do
             if frame ~= driver and frame.shown then
-                assert(track and frame.displayTitle:match("^TRAM " .. track .. "%s*$"), frame.displayTitle)
-                assert(not frame.tramInside and frame.displayClock == "~" .. digits, frame.displayClock)
                 if frame.screen then
                     assert(not screen and frame.parent == UIParent and not frame.silent)
+                    assert(not frame.tramInside and not frame.tramSide)
                     screen = frame
                 else
                     assert(not overhead and frame.parent == plates[one] and frame.anchor == plates[one])
@@ -2334,6 +2333,14 @@ do
         end
         assert((screen ~= nil) == onScreen and (overhead ~= nil) == onPlate)
         if screen and overhead then assert(screen.state == overhead.state) end
+        return screen, overhead
+    end
+    local function ironforge(onScreen, onPlate, track, digits)
+        local screen, overhead = tramCopies(onScreen, onPlate)
+        for _, frame in pairs({screen, overhead}) do
+            assert(track and frame.displayTitle:match("^TRAM " .. track .. "%s*$"), frame.displayTitle)
+            assert(not frame.tramInside and frame.displayClock == "~" .. digits, frame.displayClock)
+        end
         return screen or overhead
     end
 
@@ -2398,46 +2405,79 @@ do
 
     local function station(npc, destination, provider)
         plates, guids = {}, {}
-        local plate = attach(one, npc)
+        attach(one, npc)
         command = login(provider)
-        checkBillboards(1)
-        local row = assert(label(destination), "missing tram board on " .. npc)
-        assert(row.parent == plate and row.anchor == plate)
-        return row
+        local screen, row = tramCopies(x ~= nil, true)
+        assert(row.destination == destination and row.tramInside and row.displayTitle == "")
+        return row, screen
     end
-    x, y, map = -20, 9, 369
-    local monty = station(12997, "Stormwind")
-    local function at(second, side, phase, digits)
-        -- Skip the middle of long runs, then let the regular poll update
-        -- the same plate without a new nameplate or zone event.
-        if second > 0 then
-            clock = second - 1
-            tick(1)
+    local function follow(npc, destination, left, right)
+        played, stopped = {}, {}
+        local arrows, card = station(npc, destination)
+        assert(#played == 1, "expected one opening for both tram boards")
+        local function at(second, side, phase, digits)
+            -- Skip the middle of long runs. Neither board needs a
+            -- nameplate or zone event to switch to the next train.
+            if second > 0 then
+                clock = second - 1
+                tick(1)
+            end
+            local screen, overhead = tramCopies(true, true)
+            assert(screen == card and overhead == arrows and screen.destination == destination)
+            assert(overhead.tramInside and overhead.displayTitle == "" and overhead.tramSide == side)
+            assert(screen.displayTitle == "TRAM " .. (side == "left" and left or right), screen.displayTitle)
+            assert(screen.phase == phase and overhead.phase == phase, "wrong tram signal at " .. second)
+            assert(screen.displayClock == "~" .. digits and overhead.displayClock == screen.displayClock)
+            assert(screen.displayStatus == (phase == "boarding" and "LEAVES IN " or "ARRIVES IN"))
         end
-        checkBillboards(1)
-        assert(label("Stormwind") == monty and monty.tramInside and monty.displayTitle == "")
-        assert(monty.tramSide == side and monty.phase == phase, "wrong tram signal at " .. second)
-        assert(monty.displayClock:sub(-5) == digits, monty.displayClock)
-    end
-    at(0,  "left",  "waiting",  "00:02")
-    at(1,  "left",  "waiting",  "00:01")
-    at(2,  "left",  "boarding", "00:12")
-    at(13, "left",  "boarding", "00:01")
-    at(14, "right", "waiting",  "00:58")
-    at(71, "right", "waiting",  "00:01")
-    at(72, "right", "boarding", "00:14")
-    guids.target = guids[one]
-    command("debug chat")
-    assert(messages[#messages]:find("right track · Leaves in ~0:14", 1, true))
-    at(85, "right", "boarding", "00:01")
-    at(86, "left",  "waiting",  "00:59")
+        at(0,  "left",  "waiting",  "00:02")
+        at(1,  "left",  "waiting",  "00:01")
+        at(2,  "left",  "boarding", "00:12")
+        at(13, "left",  "boarding", "00:01")
+        at(14, "right", "waiting",  "00:58")
+        at(71, "right", "waiting",  "00:01")
+        at(72, "right", "boarding", "00:14")
+        guids.target = guids[one]
+        command("debug chat")
+        assert(messages[#messages]:find("right track · Leaves in ~0:14", 1, true))
+        at(85, "right", "boarding", "00:01")
+        at(86, "left",  "waiting",  "00:59")
 
+        command("screen off")
+        tramCopies(false, true)
+        command("screen on")
+        command("dockmasters off")
+        tramCopies(true, false)
+        command("dockmasters on")
+        tramCopies(true, true)
+        command("friendly off")
+        tramCopies(false, false)
+        command("friendly on")
+        tramCopies(true, true)
+        plates[one], guids[one], guids.target = nil, nil, nil
+        fire("NAME_PLATE_UNIT_REMOVED", one)
+        assert(tramCopies(true, false).displayTitle == "TRAM " .. left)
+    end
+
+    -- The north rail is nearest both entrances, on opposite sides when
+    -- facing into the tunnel from Monty and Nipsy.
+    DockOClockDB.sound = "board"
+    x, y, map = -20, 9, 369
+    follow(12997, "Stormwind", "FAR ", "NEAR")
+    y = 1250
+    tick(1)
+    tramCopies(false, false)
     y = 2492
-    local nipsy = station(13018, "Ironforge")
-    assert(nipsy.tramInside and nipsy.tramSide == "left" and nipsy.displayTitle == "")
+    tick(1)
+    local arrival = tramCopies(true, false)
+    assert(arrival.destination == "Ironforge" and arrival.displayTitle == "TRAM NEAR")
+    follow(13018, "Ironforge", "NEAR", "FAR ")
+    DockOClockDB.sound = "off"
     -- The client can withhold all coordinates inside the instance. A
     -- visible plate with a unique NPC ID still identifies the platform.
     x, y, map = nil, nil, nil
+    tick(1)
+    tramCopies(false, false)
     assert(station(12997, "Stormwind").tramInside)
     assert(station(13018, "Ironforge").tramInside)
     command("dockmasters off")
@@ -2547,8 +2587,11 @@ do
     C_Map.GetWorldPosFromMapPos = nil
     command = login(api)
     assert(callbacks.FT_CALIBRATED)
-    for _ = 1, 66 do tick(1) end
+    assert(label("Ironforge").screen)
+    for _ = 1, 33 do tick(1) end
     checkBillboards(0)
+    for _ = 1, 33 do tick(1) end
+    assert(label("Stormwind").screen and not label("Ironforge"))
     local first = #messages + 1
     command("tram")
     local report = table.concat(messages, " ", first):lower()

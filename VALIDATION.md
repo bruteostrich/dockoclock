@@ -1,4 +1,8 @@
-# Dock O’Clock 0.5.3 validation
+# Dock O’Clock 0.5.4 validation
+
+## Tram station screen boards
+
+Simulated rides cover both directions, each platform’s 80-yard boundary, missing coordinates and the tunnel between stations. Tests check both track labels through arrival and departure, the existing NPC arrows, a single opening sound and separate screen and NPC settings. The screen clock uses the same learned times as the matching NPC board. The new station behavior still needs an in-game check.
 
 ## Flight boards and route filters
 

@@ -74,6 +74,18 @@ reject(function() taxi = true end)
 -- The live sampler runs in the instance even when neither board has a
 -- visible plate. Use the south car, departing Ironforge about 2s late.
 local standalone = ns.Standalone
+local monty, nipsy = ns.Routes.ByCreature[12997], ns.Routes.ByCreature[13018]
+local function screenAt(y)
+    local lomac, platforms, screen = ns.Routes.TramArea(-20, y, 369)
+    assert(not lomac and platforms)
+    return screen
+end
+for _, offset in ipairs({-80, 0, 80}) do
+    assert(screenAt(9 + offset) == monty and screenAt(2492 + offset) == nipsy)
+end
+assert(not screenAt(90) and not screenAt(2411))
+assert(not screenAt(nil) and not screenAt(hidden))
+
 local start, t, map, ticker = 1797401244, 0, 369
 local function server() return start + math.floor(t) end
 GetServerTime = server
@@ -98,11 +110,17 @@ local function poll()
     standalone.AddTramBoards(rows, GetTime(), server())
     return rows
 end
-poll()
+local origin = poll()
+assert(not origin[monty].dockOnly and origin[nipsy].dockOnly)
 for i = 1, 330 do
     t = i / 5
     ticker.tick()
-    if i % 5 == 0 then poll() end
+    if i % 5 == 0 then
+        local current = poll()
+        if t > 7 and t < 60 then
+            assert(current[monty].dockOnly and current[nipsy].dockOnly, "platform clock in the tunnel")
+        end
+    end
 end
 local saved = assert(DockOClockSightings._tram.Harbor.south)
 assert(math.abs(saved.events.ifdeparture - 2050) <= 200)
@@ -110,7 +128,8 @@ assert(math.abs(saved.events.swarrival - 2050) <= 200)
 assert(not DockOClockSightings._tram.Harbor.north)
 -- The same car is on the left at Ironforge and right at Stormwind.
 local rows = poll()
-local sw = rows[ns.Routes.ByCreature[13018]]
+local sw = rows[nipsy]
+assert(rows[monty].dockOnly and not sw.dockOnly and sw.state.tramTitle == "TRAM FAR")
 assert(sw.tramSide == "right" and sw.record == saved and not sw.state.unconfirmed)
 assert(sw.state.phase == "boarding" and sw.state.seconds >= 10 and sw.state.seconds <= 11)
 map = 0

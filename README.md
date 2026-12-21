@@ -1,4 +1,4 @@
-# Dock O’Clock 0.5.3
+# Dock O’Clock 0.5.4
 
 Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. On a flight path, the board counts down to landing. Open the world map to check a port or click the minimap watch to see all departures and arrivals.
 
@@ -206,9 +206,11 @@ Dock O’Clock checks all boats, zeppelins and Skycutters within 100 yards. A st
 
 The screen boards in Stormwind and Ironforge show **TRAM NEAR** or **TRAM FAR** above the countdown. **NEAR** is the first track you reach from the city entrance. The clock counts down to arrival, then shows the time left to board. At departure the heading flips to the next track.
 
-Both screen boards use the regular screen settings and work without a visible nameplate. In **Stormwind**, the board appears within 50 yards of **66.25, 34.28**. In **Ironforge**, it appears within 30 yards of **73.45, 50.45** and shares its countdown and sounds with Lomac Gearstrip’s overhead board.
+The regular **Screen board** setting covers the city entrances and both platforms inside the tram. In **Stormwind**, the board appears within 50 yards of **66.25, 34.28**. In **Ironforge**, it appears within 30 yards of **73.45, 50.45** and shares its countdown and sounds with Lomac Gearstrip’s overhead board.
 
-Inside either station, **face down the tunnel from the city entrance**. The amber arrow points to the track where the next tram is due. At the scheduled arrival it turns green and the clock counts down to departure. When that tram leaves, the other arrow lights up. The arrows stay relative to the station as you turn the camera.
+Inside the tram, the screen board uses your position to select the station. It shows **TRAM NEAR** or **TRAM FAR** regardless of which way you turn. It hides between stations and when WoW withholds your position. No nameplate is required.
+
+The boards above Monty and Nipsy share the screen countdown and use arrows. **Face down the tunnel from the city entrance** to read them. The amber arrow points to the track where the next tram is due. At the scheduled arrival it turns green and the clock counts down to departure. The arrows stay relative to the station as you turn the camera.
 
 The **Dockmaster boards** checkbox also controls the tram boards above NPCs. They require visible nameplates. The built-in timetable works without another addon or a previous ride. Allow about two seconds of uncertainty on the `~` estimates. Target Monty or Nipsy and run `/doclock debug` to check the predicted track and time.
 

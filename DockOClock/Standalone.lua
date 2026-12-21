@@ -196,8 +196,7 @@ function Standalone.NextTram(server, station)
     return "right", ra, rd, right
 end
 
--- The Ironforge plate and screen share one stop, clock and sound owner.
--- The two inside boards remain independent of the city screen triggers.
+-- Each screen and its matching nameplate share a stop, clock and sound.
 function Standalone.AddTramBoards(nearby, now, server)
     local x, y, map = ns.Routes.PlayerPosition()
     observeTram(now, server, x, y, map)
@@ -208,12 +207,10 @@ function Standalone.AddTramBoards(nearby, now, server)
         local track, arrival, departure, ride = Standalone.NextTram(server, side == "a" and "sw" or "if")
         local age = ride and server - ride.seenAt
         local state = ns.Timing.Evaluate(nil, now, key, arrival, departure, true, nil, id, age, not ride)
-        -- North is the first rail from both portals. Facing down the
-        -- tunnel it is on the right in Ironforge and left in Stormwind.
-        if not inside then
-            local nearTrack = side == "a" and "left" or "right"
-            state.tramTitle = track == nearTrack and "TRAM NEAR" or "TRAM FAR"
-        end
+        -- North is the first rail from both portals. The screen always
+        -- uses that reference. Only the platform nameplates draw arrows.
+        local nearTrack = side == "a" and "left" or "right"
+        state.tramTitle = track == nearTrack and "TRAM NEAR" or "TRAM FAR"
         nearby[key] = {
             id = id, side = side, destination = destination, faction = "Alliance",
             screenOnly = not inside and not lomac, dockOnly = key ~= screen,

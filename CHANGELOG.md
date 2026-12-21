@@ -1,5 +1,10 @@
 # Dock O’Clock
 
+## 0.5.4
+
+- The screen board now shows **TRAM NEAR** or **TRAM FAR** inside both Deeprun Tram stations. The first track from the city entrance is always **NEAR**.
+- The station countdown works without a visible nameplate and hides between stations. When Monty or Nipsy is visible, both boards share the same countdown and sound.
+
 ## 0.5.3
 
 - Flight master rides now show a split-flap countdown that rolls at takeoff and again 30 seconds before landing. Flight board and Flight sounds both start on and can be turned off separately.

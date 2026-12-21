@@ -40,13 +40,8 @@ function Observer.ResetTram()
     ride = nil
 end
 
-local function stationAt(y)
-    if math.abs(y - 9) <= 80 then return "if" end
-    if math.abs(y - 2492) <= 80 then return "sw" end
-end
-
 local function waitForTram(track, now, server, x, y)
-    local station = stationAt(y)
+    local station = ns.Routes.TramStation(y)
     if not station then return Observer.ResetTram() end
     ride = { track = track, station = station, x = x, y = y, since = now, still = now,
         last = now, server = server, offset = server - now, distance = 0 }
@@ -96,7 +91,7 @@ function Observer.TramSample(now, server, x, y, map)
             return track, w.station, "departure", w.left + w.offset
         end
     elseif w.departed and now - w.moving >= 0.6 then
-        local station = stationAt(y)
+        local station = ns.Routes.TramStation(y)
         -- Do not confuse a position stall in the tunnel with an arrival.
         if station and station ~= w.station and math.abs(distance - 2483) <= 8
             and math.abs(w.moving - w.left - 59) <= 3 then

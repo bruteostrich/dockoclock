@@ -459,7 +459,7 @@ function Sync.Request(path)
         local time = GetServerTime()
         local mask = missing(time)
         if mask == 0 then return end
-        local text = string.format("~RR|v=0.5.3|m=%x|h=000000", mask)
+        local text = string.format("~RR|v=0.5.4|m=%x|h=000000", mask)
         for _, channel in ipairs(channels) do
             if not pending[channel] and time >= (nextRequest[channel] or 0) and (channel ~= "YELL" or time >= publicQuietUntil)
                 and send(channel, text, time) then

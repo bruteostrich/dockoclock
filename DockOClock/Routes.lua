@@ -247,15 +247,28 @@ local function nearEntrance(pin, x, y)
     return (x - point.x)^2 + (y - point.y)^2 <= pin.radius^2
 end
 
--- Both platforms share an instance. Match their unique nameplates rather
--- than assuming the client can provide a position inside the tram.
+-- The rails run along the instance's Y axis. Use the same station limits
+-- for the screen clock and ride sampling, including the ends of the cars.
+function Routes.TramStation(y)
+    if not coordinate(y) then return end
+    if math.abs(y - 9) <= 80 then return "if" end
+    if math.abs(y - 2492) <= 80 then return "sw" end
+end
+
+-- Monty and Nipsy have unique nameplates. Both remain eligible even if
+-- the client cannot tell us which station to put on screen.
 function Routes.TramArea(x, y, map)
     if not map and GetInstanceInfo then
         local ok, _, _, _, _, _, _, _, instance = pcall(GetInstanceInfo)
         if ok and coordinate(instance) then map = instance end
     end
     if not map then return true, true end -- Only the NPC ID is available.
-    if map == 369 then return false, true end
+    if map == 369 then
+        local station = Routes.TramStation(y)
+        if station == "if" then return false, true, Routes.ByCreature[12997] end
+        if station == "sw" then return false, true, Routes.ByCreature[13018] end
+        return false, true
+    end
     if map == 0 then
         if not x then return true, false end
         local lomac = Routes.AttendantDistance(Routes.IronforgeTram, x, y, map) <= Routes.EXIT
