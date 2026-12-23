@@ -1,4 +1,10 @@
-# Dock O’Clock 0.5.4 validation
+# Dock O’Clock 0.5.5 validation
+
+## Voyager estimates and flight times
+
+The simulated Feathermoon ferry stays on the board as its Voyager observation reaches two hours. The dock and captain boards show an estimated departure, the station and map stop indicating boarding, and a fresh observation restores confirmed status. A simulated three-hour-old report from Voyager 1.0.5 preserved a newer tentative time. With no other timing, the same report showed **Leaves in ~0:40**.
+
+Flight tests check the 16 updated direct times against InFlight 12.1.005, including both factions for Summit of Eternity to Tainted Foothills. They also cover connections with a mix of timed legs and distance estimates.
 
 ## Tram station screen boards
 
@@ -37,7 +43,7 @@ On the PTR, WoW accepted 10 YELL requests and 18 reports with zero send failures
 
 Run `npm ci --ignore-scripts` and `npm test` from the repository root. See [Development](README.md#development) for the optional addon sources.
 
-- All 28 Lua modules passed the Lua 5.1 syntax check. All 48 suites passed, including 43 standard suites and five integrations with Voyager 1.0.3, Nauticus, OneForAll, QuestieDB and OpenMap.
+- All 30 Lua modules passed the Lua 5.1 syntax check. All 50 suites passed, including 45 standard suites and five integrations with Voyager, Nauticus 1.5.6, OneForAll 6.19.1, QuestieDB 1.1.16 and OpenMap 0.8.19.2. The Voyager tests ran against both 1.0.3 and 1.0.5.
 - The diagnostics test covers both slash commands, report selection, refreshing, copying controls, restricted data, closing the window and the original chat output.
 - Captain countdowns were checked at each arrival and departure on both clients’ timetables. Simulated crossings cover a reload at sea, the return trip, a three-stop ship, custom captain bindings and independent visibility controls.
 - Simulated drift at all 25 stops on both clients. Replaying a live save in memory through two 1.60.2 loads and back to 1.60.1 preserved nine timings and eight samples. Checked both old save formats, stale imports, fresh VYF1 reports, player IDs, restricted names, Hardcore and login recovery.

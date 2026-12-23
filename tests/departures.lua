@@ -67,7 +67,7 @@ rows = list(now)
 assert(#rows == 6)
 local sources = { ["path-241"] = "peer", ["path-11616"] = "local", ["path-302"] = "voyager" }
 for _, row in ipairs(rows) do
-    assert(row.unconfirmed == (row.path == "path-241"))
+    assert(row.unconfirmed == (row.source ~= "local"))
     assert(row.source == sources[row.path])
     assert(row.age == 30 * 86400 + (row.source == "voyager" and 60 or 30))
 end

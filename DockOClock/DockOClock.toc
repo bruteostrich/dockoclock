@@ -2,7 +2,7 @@
 ## Title: Dock O’Clock
 ## Notes: Track boats, zeppelins, Skycutters and trams, and count down to landing on flight paths.
 ## Author: bruteostrich
-## Version: 0.5.4
+## Version: 0.5.5
 ## OptionalDeps: VoyagerForever, NauticusClassicResurrected, QuestieDB
 ## SavedVariables: DockOClockSightings, DockOClockNauticus
 ## SavedVariablesPerCharacter: DockOClockDB

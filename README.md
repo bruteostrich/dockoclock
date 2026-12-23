@@ -1,4 +1,4 @@
-# Dock O’Clock 0.5.4
+# Dock O’Clock 0.5.5
 
 Walk up to a pier or zeppelin tower in World of Warcraft: Forever. Nearby destinations and countdowns appear in a row at the top of the screen by default. When a dockmaster’s nameplate is visible, the same trip also appears above it. On a flight path, the board counts down to landing. Open the world map to check a port or click the minimap watch to see all departures and arrivals.
 
@@ -140,7 +140,7 @@ Each route keeps up to 48 observations per realm. Confirmed player reports can c
 
 ## Sharing
 
-**Standalone sharing is on by default.** Dock O’Clock exchanges sightings with other Dock O’Clock and [Voyager: Forever 1.0.3](https://www.curseforge.com/wow/addons/voyager-forever) users through guild, party, raid and instance group channels. It also sends your rides and requests to up to eight Battle.net friends online in WoW. These messages do not appear in chat. Type `/doclock sync off` to disable standalone sharing and keep learning from your own rides.
+**Standalone sharing is on by default.** Dock O’Clock exchanges sightings with other Dock O’Clock and [Voyager: Forever](https://www.curseforge.com/wow/addons/voyager-forever) users through guild, party, raid and instance group channels. It also sends your rides and requests to up to eight Battle.net friends online in WoW. These messages do not appear in chat. Type `/doclock sync off` to disable standalone sharing and keep learning from your own rides.
 
 Nearby sends stay off on Forever 1.60.1. Dock O’Clock enables them automatically when the client [reports support for addon messages over YELL](https://warcraft.wiki.gg/wiki/Patch_1.60.2/API_changes). If the game still rejects the chat type, nearby sends stop until the next login or UI reload. Other channels keep working.
 
@@ -155,6 +155,8 @@ Messages carry a route code, cycle offset, age and a short origin hash. Battle.n
 In standalone mode, your own ride takes priority for **10 minutes** over guild members and Battle.net friends, and **45 minutes** over other players. After each window, a newer confirmed report can correct the countdown. A public or group correction needs two different senders with independent origins whose times agree within five seconds. A single report can provide an estimate for a route that lacks a confirmed time. It cannot replace a confirmed countdown.
 
 If a compatible Voyager is also enabled on your character, Dock O’Clock uses Voyager’s API for timing and leaves observation and sharing to Voyager. This prevents duplicate broadcasts. Use Voyager’s sharing settings in that case. Dock O’Clock saves the cycle offsets available through Voyager’s `GetRouteState` so its board can keep counting if Voyager drops the sighting. These imported times stay out of standalone broadcasts.
+
+Once a Voyager API observation is two hours old, its countdown keeps running with a `~` and the board stops prompting you to board. A fresh confirmed time restores the prompt. This age rule applies only to Voyager imports. Rides recorded by Dock O’Clock and confirmed reports received through standalone sharing keep their usual display.
 
 ### Copying a diagnostic report
 
@@ -373,7 +375,7 @@ The opening animation and sound levels use the pier points from `Paths.lua` with
 
 ## Route data credits
 
-`FlightTimes.lua` adapts Preflight Forever’s estimates from the Classic Era and Forever data in [InFlight](https://github.com/LudiusMaximus/InFlight/blob/4b2b3baed78b13c129405330e5abbdc0c0d6b8fd/Defaults.lua). The file includes the MIT notices. For 20 missing flight connections, estimates use path lengths derived from Blizzard’s Forever taxi data.
+`FlightTimes.lua` adapts Preflight Forever’s estimates from the Classic Era and Forever data in [InFlight](https://github.com/LudiusMaximus/InFlight/blob/4b2b3baed78b13c129405330e5abbdc0c0d6b8fd/Defaults.lua), with direct flight updates from [InFlight 12.1.005](https://github.com/LudiusMaximus/InFlight/blob/12.1.005/Defaults.lua#L22946-L23114). The file includes the MIT notices. For eight remaining one-way connections, estimates use path lengths derived from Blizzard’s Forever taxi data.
 
 Eleven routes on 1.60.1 use the circuit lengths and dock times from Cloverdev’s [Azeroth Tripview 1.16.3](https://www.curseforge.com/wow/addons/tripview/files/10051558) under GPLv3. On 1.60.2, two of those routes use new estimates calculated from [Blizzard’s TaxiPathNode data for build 71567](https://wago.tools/db2/TaxiPathNode/csv?build=1.60.2.71567). The uncertainty values in `OneForAll.lua` and the clock rollover calculation follow Smoergi’s [OneForAll Forever](https://www.curseforge.com/wow/addons/oneforall-forever) 6.17.0. On 1.60.1, observed departures matched the Stormwind schedule within 0.3 seconds over 603 circuits and the Dalaran schedule within 0.8 seconds over 196 circuits.
 

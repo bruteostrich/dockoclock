@@ -1,5 +1,10 @@
 # Dock O’Clock
 
+## 0.5.5
+
+- Voyager imports keep counting after two hours with a `~` and no **BOARD NOW** prompt. Older Voyager estimates no longer replace newer tentative reports.
+- Updated 16 direct flight estimates from InFlight 12.1.005, including Everlook to Tainted Foothills. Your recorded flights and matching Preflight Forever times still take priority.
+
 ## 0.5.4
 
 - The screen board now shows **TRAM NEAR** or **TRAM FAR** inside both Deeprun Tram stations. The first track from the city entrance is always **NEAR**.

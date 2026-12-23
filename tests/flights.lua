@@ -65,9 +65,34 @@ end
 
 assert(lookup("Alliance", 1415, 7, 6) == 89)
 assert(lookup("Alliance", 1415, 7, 2) == 261)
-assert(lookup("Alliance", 1415, 5, 3276) == 3962/30)
-assert(lookup("Horde", 1415, 3203, 21) == 3607/30)
-assert(lookup("Horde", 1414, 559, 3242) == 1866/30)
+-- InFlight 12.1.005 direct legs are normal-speed seconds. Missing
+-- directions still use their own path lengths, even at shared nodes.
+assert(lookup("Alliance", 1415, 7, 14) == 110)
+assert(lookup("Alliance", 1415, 5, 3276) == 132)
+assert(lookup("Alliance", 1415, 3276, 5) == 131)
+assert(lookup("Alliance", 1415, 3276, 8) == 173)
+assert(lookup("Alliance", 1414, 52, 3242) == 81)
+assert(lookup("Alliance", 1414, 3242, 52) == 75)
+assert(lookup("Horde", 1415, 10, 13) == 74)
+assert(lookup("Horde", 1415, 13, 10) == 74)
+assert(lookup("Horde", 1415, 21, 3203) == 128)
+assert(lookup("Horde", 1415, 56, 3203) == 170)
+assert(lookup("Horde", 1415, 70, 3203) == 141)
+assert(lookup("Horde", 1415, 3203, 17) == 328)
+assert(lookup("Horde", 1415, 3203, 21) == 120)
+assert(lookup("Horde", 1415, 3203, 56) == 154)
+for _, faction in ipairs({"Alliance", "Horde"}) do
+    assert(lookup(faction, 1414, 559, 3242) == 37)
+    assert(lookup(faction, 1414, 3242, 559) == 1849/30)
+end
+assert(lookup("Horde", 1414, 53, 3242) == 4078/30)
+assert(lookup("Alliance", 1415, 5, 8) == 416)
+local viaKeep = {points = {{id=5}, {id=3276}, {id=8}}}
+local duration, source = lookup("Alliance", 1415, 5, 8, viaKeep)
+assert(duration == 132 + 173 and source == "InFlight route-leg estimate")
+local viaKeepBack = {points = {{id=8}, {id=3276}, {id=5}}}
+duration, source = lookup("Alliance", 1415, 8, 5, viaKeepBack)
+assert(duration == 5531/30 + 131 and source == "Flight path estimate")
 assert(not lookup("Alliance", 1415, 3203, 21))
 assert(not lookup(nil, 1415, 7, 6))
 flights.Init(db)

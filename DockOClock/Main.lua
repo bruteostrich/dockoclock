@@ -339,7 +339,8 @@ local function debugTarget(write)
     local age = stop and stop.state.age
     local source = voyager and ("Voyager " .. ns.Voyager.Status()) or "standalone"
     if stop and stop.record then
-        source = source .. " " .. stop.record.source .. (stop.record.verified and "" or " (unconfirmed)")
+        source = source .. " " .. stop.record.source
+        if ns.Ledger.IsEstimate(stop.record, GetServerTime()) then source = source .. " (unconfirmed)" end
         if stop.record.uncertainty then source = source .. " ±" .. stop.record.uncertainty .. "s" end
     end
     local sound = ""

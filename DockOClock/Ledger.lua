@@ -238,6 +238,20 @@ function Ledger.Tier(entry, now)
     return entry.tier
 end
 
+-- Voyager 1.0.5 can return a verified sighting from its six-hour cache.
+-- After two hours it is only an estimate. Keep the stored trust and phase
+-- intact so the countdown survives reloads and Voyager dropping the entry.
+function Ledger.RoughVoyager(age)
+    return not (issecretvalue and issecretvalue(age)) and type(age) == "number" and age >= 2 * 60 * 60
+end
+
+-- The second result lets station and map boards suppress a stale dock
+-- status without changing how they show other estimated timetables.
+function Ledger.IsEstimate(record, server)
+    local stale = record.source == "voyager" and Ledger.RoughVoyager(server - record.seenAt)
+    return not record.verified or stale, stale
+end
+
 function Ledger.Origin(id)
     return origins[id]
 end
@@ -337,8 +351,7 @@ function Ledger.ValidReport(id, epochMs, seenAt, now)
     return true
 end
 
--- Voyager can drop an observation from its API after two hours. Keep the
--- actual cycle, never a countdown or placeholder. Imported data is display
+-- Save the observed cycle, never a countdown or placeholder. Imports are display
 -- only. The second result indicates that our existing clock takes priority.
 function Ledger.Import(id, epochMs, seenAt, tier, verified, calibrated)
     local now = GetServerTime()
@@ -347,6 +360,9 @@ function Ledger.Import(id, epochMs, seenAt, tier, verified, calibrated)
     local current = Ledger.Get(id)
     local epoch = epochMs % ns.Paths[id].period
     if current then
+        -- A rough cache entry must not displace a newer tentative sighting
+        -- or clear the votes that could confirm it.
+        if seenAt <= current.seenAt and Ledger.RoughVoyager(now - seenAt) then return current, true end
         if current.verified and (not verified or tier > Ledger.Tier(current, now)) then return current, true end
         if current.verified == verified then
             if seenAt < current.seenAt then return current, true end

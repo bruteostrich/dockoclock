@@ -283,8 +283,8 @@ for _, pier in ipairs(ns.Paths[boat].stops) do
     local active = ns.Voyager.Read({}, GetTime())
     local result = active[service .. ":" .. side].state
     local a, d = ns.Standalone.Countdown(ns.Paths[boat], pier, departedBay - 293731, seconds)
-    assert(result.seconds == (a > 0 and a or d) and not result.unconfirmed)
-    assert(result.age == seconds - observedAt and not result.text:find("~"))
+    assert(result.seconds == (a > 0 and a or d) and result.unconfirmed)
+    assert(result.age == seconds - observedAt and result.text:find("~"))
 end
 ns.Ledger.Open(saved, "AnotherRealm")
 local fallback = assert(ns.Voyager.Read({}, GetTime())[service .. ":a"])

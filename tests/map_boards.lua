@@ -191,6 +191,16 @@ boards.Refresh(db, server)
 assert(ferry.tilde.text == "~")
 assert(ferry.clock[1].x == 12 and detail.source.text:find("estimate", 1, true))
 
+-- A verified Voyager clock ages in place, even with the tooltip still open.
+local imported = ns.Ledger.Get("path-303")
+imported.source, imported.verified, imported.seenAt = "voyager", true, server - 7199
+boards.Refresh(db, server)
+assert(ferry.tilde.text == "" and detail.times.text:find("Boarding", 1, true))
+boards.Refresh(db, server + 1)
+assert(imported.verified and ferry.tilde.text == "~" and ferry.clock.text == "00:28")
+assert(ferry.clock.color[1] > ferry.clock.color[2] and detail.times.text == "Departs in ~0:28")
+assert(detail.source.text == "Boat · Voyager estimate")
+
 -- Check crowded piers, different continents, the two island map IDs,
 -- a faction filter change and an unsupported projection.
 scale, id = 1, 1439

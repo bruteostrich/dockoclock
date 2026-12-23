@@ -106,7 +106,7 @@ function Voyager.Read(previous, now)
         else
             stop.record = record
             stop.state = ns.Timing.Evaluate(prior, now, key, arrival, departure, timed, tier, routeId, age,
-                record and not record.verified)
+                ns.Ledger.RoughVoyager(age) or (record and ns.Ledger.IsEstimate(record, GetServerTime())))
         end
         -- Prefer the corrected clock on every board, even when Voyager
         -- also returned a live countdown computed on its older schedule.

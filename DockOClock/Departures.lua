@@ -32,12 +32,14 @@ function Departures.List(server, showUntimed, arrivals)
                 }
                 if record then
                     local arrival, departure = ns.Standalone.Predict(row.arrivalKey or key, record, server)
+                    local estimate, stale = ns.Ledger.IsEstimate(record, server)
+                    row.unconfirmed, row.source = estimate, record.source
+                    local docked = arrival == 0 and not stale
                     if arrivals then
-                        row.seconds, row.arrived = arrival, arrival == 0
+                        row.seconds, row.arrived = arrival, docked
                     else
-                        row.seconds, row.boarding = departure, arrival == 0
+                        row.seconds, row.boarding = departure, docked
                     end
-                    row.unconfirmed, row.source = not record.verified, record.source
                     row.age = record.seenAt and math.max(0, server - record.seenAt)
                 end
                 rows[#rows + 1] = row

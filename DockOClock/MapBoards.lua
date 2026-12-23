@@ -105,10 +105,15 @@ local function showDetail(card)
     local source = record and (sources[record.source] or record.source) or "No timing"
     local times, color = "Waiting for timing", gray
     if record then
-        local dock = card.arrival == 0 and "Boarding" or "Docks in " .. ns.Timing.Format(card.arrival)
-        times = dock .. "  ·  Departs in " .. ns.Timing.Format(card.departure)
-        color = card.arrival == 0 and green or ivory
-        if not record.verified then
+        local marker = card.stale and "~" or ""
+        times = "Departs in " .. marker .. ns.Timing.Format(card.departure)
+        color = ivory
+        if card.arrival > 0 then
+            times = "Docks in " .. marker .. ns.Timing.Format(card.arrival) .. "  ·  " .. times
+        elseif not card.stale then
+            times, color = "Boarding  ·  " .. times, green
+        end
+        if card.estimate then
             source = source .. " estimate"
             if record.uncertainty then source = source .. " (±" .. record.uncertainty .. "s)" end
         elseif record.calibration and record.calibration.period then
@@ -325,8 +330,9 @@ local function paint(server, now, instant)
             local arrival, departure = ns.Standalone.Predict(card.key, record, server)
             card.arrival, card.departure = arrival, departure
             clock = string.format("%02d:%02d", math.floor(departure/60), departure%60)
-            color = arrival == 0 and green or gold
-            if not record.verified then estimate = "~" end
+            card.estimate, card.stale = ns.Ledger.IsEstimate(record, server)
+            color = arrival == 0 and not card.stale and green or gold
+            if card.estimate then estimate = "~" end
         end
         -- Center confirmed clocks once the estimate marker disappears.
         local x = estimate == "" and 8 or 12

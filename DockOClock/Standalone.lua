@@ -269,7 +269,7 @@ function Standalone.Apply(row, key, prior, now, server, record)
     local history = prior and prior.record == record and prior.state or nil
     row.record = record
     row.state = ns.Timing.Evaluate(history, now, key, arrival, departure, true, nil,
-        info.path, record.seenAt and server - record.seenAt, not record.verified)
+        info.path, record.seenAt and server - record.seenAt, ns.Ledger.IsEstimate(record, server))
 end
 
 -- The same captain stays aboard through every leg, including map changes.
@@ -300,8 +300,9 @@ function Standalone.CaptainRow(id, now, server)
     row.destination = index[origin.id .. ":" .. origin.side].destination
     if docked then row.dockKey = origin.id .. ":" .. origin.side end
     local age = record.seenAt and server - record.seenAt
-    row.state = ns.Timing.Evaluate(nil, now, id, arrival, departure, true, nil, id, age, not record.verified)
-    if docked and row.state.seconds and record.verified then
+    row.state = ns.Timing.Evaluate(nil, now, id, arrival, departure, true, nil, id, age,
+        ns.Ledger.IsEstimate(record, server))
+    if docked and row.state.seconds and not row.state.unconfirmed then
         row.state.text = "Leaves in " .. ns.Timing.Format(departure)
     end
     return row

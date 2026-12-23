@@ -51,7 +51,7 @@ end
 
 local function connect(api, expected)
     _G.VoyagerForeverAPI = api
-    local addon = { Routes = ns.Routes, Timing = ns.Timing }
+    local addon = { Routes = ns.Routes, Timing = ns.Timing, Ledger = ns.Ledger }
     assert(loadfile("DockOClock/Voyager.lua"))("DockOClock", addon)
     local voyager = addon.Voyager
     assert(voyager.Connect(changed) == expected, voyager.Status())
@@ -110,6 +110,13 @@ local function exercise()
     api.query = function() return 252, 290, true, 2, "path-241", 33 end
     poll({ pier }, a)
     assert(active[a].state.text == "Departed · Next in 4:12")
+    -- API v1 can provide age even when GetRouteState is unavailable.
+    api.query = function() return 0, 38, true, 2, "path-241", 7200 end
+    poll({ pier }, a)
+    assert(active[a].state.text == "Leaves in ~0:38" and not active[a].state.boardedAt)
+    api.query = function() return 252, 290, true, 2, "path-241", 7201 end
+    poll({ pier }, a)
+    assert(active[a].state.text == "Arrives in ~4:12")
     api.query = function() return { arrSec = 0, depSec = 38, isTimed = true } end
     poll({ pier }, a)
     assert(active[a].state.phase == "unknown")
@@ -280,7 +287,7 @@ local function exercise()
     raw.verified, raw.trustTier, raw.seenAt, raw.epochMs = false, 3, server, 90000
     api.query = function() return 0, 10, true, 3, path, 0 end
     local kept = ns.Voyager.Read({}, 2)[a]
-    assert(kept.record == correction and not kept.state.unconfirmed)
+    assert(kept.record == correction and kept.state.unconfirmed and kept.state.text:find("~"))
     -- The provider can lose either API result independently. Ignore any
     -- placeholders and recompute the current stop from its saved cycle.
     raw = nil
@@ -302,12 +309,14 @@ local function exercise()
         assert(recovered.record == correction and recovered.state.seconds == (arrive > 0 and arrive or depart),
             "lost the saved timing on unusable arrival result " .. i)
         assert(recovered.state.age == server - correction.seenAt)
+        assert(recovered.state.unconfirmed and recovered.state.text:find("~"))
     end
     -- A newer measured phase is usable even if the separate arrival query fails.
     raw = { routeId = path, periodMs = measured.period, epochMs = 90000, seenAt = server, trustTier = 1, verified = true }
     api.query = failure
     local newer = ns.Voyager.Read(prior, 10)[a]
     assert(newer.record.epochMs == 90000 and newer.state.seconds and newer.state.phase ~= "departed")
+    assert(not newer.state.unconfirmed)
     ns.Ledger.Open({}, "Other")
     raw.verified, raw.trustTier = false, 3
     api.query = function() return 0, 10, true, 3, path, 0 end
